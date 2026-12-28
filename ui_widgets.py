@@ -347,6 +347,7 @@ class Chip(QWidget):
     """Стіл у поточному заході: назва + стан кольором."""
     STYLES = {"ok": ("accent", "accent_soft", "check"), "not_ready": ("amber", "amber_soft", "hourglass"),
               "growing": ("blue", "blue_soft", "leaf"), "miss": ("red", "red_soft", "warn"),
+              "fail": ("red", "red_soft", "error"),
               None: ("muted", "surface2", "leaf")}
 
     def __init__(self, name):
@@ -657,7 +658,7 @@ class Donut(QWidget):
 
 class HistoryStrip(QWidget):
     """Останні N станів столу квадратиками: зібрано / не дозрів / не знайдено / ріс."""
-    COL = {"ok": "accent", "not_ready": "amber", "miss": "red", "growing": "blue"}
+    COL = {"ok": "accent", "not_ready": "amber", "miss": "red", "growing": "blue", "fail": "red"}
 
     def __init__(self, n=24):
         super().__init__()

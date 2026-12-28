@@ -1195,3 +1195,22 @@ T.update({
     "rt.empty_short": ("маршрут порожній", "route is empty"),
     "rt.tables_tip": ("Скільки столів в активному маршруті", "Tables in the active route"),
 })
+
+T.update({
+    "e.storage_aimed": ("    сховище знайдено: камера {d}° вниз, {s}° вбік, крок {f} с", "    storage found: camera {d}° down, {s}° sideways, step {f} s"),
+    "e.storage_not_found": ("    меню сховища не видно навіть з нахилом камери — пробую відкрити як є",
+                            "    storage menu not visible even with camera tilt — trying to open as is"),
+    "tp.reset": ("Скинути дані столів", "Reset table data"),
+    "tp.reset.t": ("Скинути дані столів", "Reset table data"),
+    "tp.reset.q": ("Стерти історію і таймери всіх столів (зібрано / росте / не знайдено, коли востаннє зібрано)?\n\n"
+                   "Гроші, мішки і заходи в статистиці залишаться. Перед скиданням зберігається копія.",
+                   "Erase the history and timers of all tables (harvested / growing / not found, last harvest)?\n\n"
+                   "Money, bags and runs in the statistics stay. A backup is saved first."),
+    "tp.reset.done": ("Дані столів скинуто", "Table data reset"),
+    "f.pitch": ("Камера вниз біля сховища, °", "Camera down at storage, °"),
+    "f.pitch.h": ("Бот підбирає сам, якщо меню шафи/сейфа не видно. 0 — не нахиляти",
+                  "The bot finds it itself if the storage menu is not visible. 0 — no tilt"),
+    "fail": ("не зібрано", "not harvested"),
+})
+
+T.update({"chip.fail": ("не зібрано", "not harvested")})

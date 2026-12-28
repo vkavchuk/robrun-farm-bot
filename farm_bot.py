@@ -153,7 +153,7 @@ def table_stats(cycles, order):
     out = {}
 
     def get(n):
-        return out.setdefault(n, {"ok": 0, "not_ready": 0, "miss": 0, "growing": 0, "hist": [], "seek_n": 0,
+        return out.setdefault(n, {"ok": 0, "not_ready": 0, "miss": 0, "growing": 0, "fail": 0, "hist": [], "seek_n": 0,
                                   "seek_sum": 0.0, "times": [], "money": 0.0, "last": None})
     for c in cycles:
         tabs = c.get("tables") or {}
@@ -176,7 +176,7 @@ def table_stats(cycles, order):
     for n in order:
         get(n)
     for a in out.values():
-        tries = a["ok"] + a["not_ready"] + a["miss"]
+        tries = a["ok"] + a["not_ready"] + a["miss"] + a.get("fail", 0)
         a["tries"] = tries
         a["reach"] = (a["ok"] + a["not_ready"]) / tries if tries else None
         ts = sorted(a["times"])
@@ -1389,8 +1389,9 @@ class Main(QMainWindow):
         self.seg_tsort = Segmented(["route", "reach", "money", "miss"],
                                    [tr("ts.route"), tr("ts.reach"), tr("ts.money"), tr("ts.miss")], self.tsort)
         self.seg_tsort.changed.connect(self.set_tsort)
-        l.addLayout(hbox(self.seg_period_t, self.seg_sidef_t, self.lbl_tp, "stretch", lab(tr("ts.title"), "dim"),
-                         self.seg_tsort, spacing=14))
+        self.seg_sidef_t.setVisible(False)
+        l.addLayout(hbox(self.seg_period_t, self.lbl_tp, "stretch", lab(tr("ts.title"), "dim"),
+                         self.seg_tsort, button(tr("tp.reset"), "refresh", "ghost", self.reset_tables), spacing=14))
         l.addLayout(hbox("stretch", legend))
         tiles = QHBoxLayout()
         tiles.setSpacing(16)
@@ -2360,6 +2361,7 @@ class Main(QMainWindow):
         c.add(Field(tr("f.test"), tr("f.test.h"), button(tr("btn.test"), "bag", "soft", self.test_safe)))
         self.btn_dep = button(tr("btn.record"), "mouse", "soft", self.record_deposit)
         c.add(Field(tr("f.slots"), tr("f.slots.h"), self.btn_dep))
+        entry(c, "settings", "storage_pitch", "f.pitch", float, "f.pitch.h")
         switch(c, "settings", "debug_shots", "f.debug", "f.debug.h")
 
         c = section(0, tr("sec.vision"), "camera")
@@ -2745,6 +2747,30 @@ class Main(QMainWindow):
         self.add_log(tr("csv.saved", p=p))
         self.toast(tr("saved"))
 
+    def reset_tables(self):
+        """Стерти історію і таймери столів (гроші, мішки, заходи — залишаються)."""
+        if self.engine.alive:
+            self.info(tr("tp.reset.t"), tr("side.busy"), warn=True)
+            return
+        if not self.confirm(tr("tp.reset.t"), tr("tp.reset.q"), danger=True):
+            return
+        self.add_log(tr("lib.backup", p=self.backup_stats("before-table-reset")))
+        for c in self.stats.get("cycles", []):
+            for k in ("tables", "tt", "seek"):
+                c.pop(k, None)
+        self.stats["tables"] = {}
+        save_json(STATS_PATH, self.stats)
+        self.engine.last_ok.clear()
+        try:
+            os.remove(os.path.join(DATA, "smart_state.json"))
+        except OSError:
+            pass
+        self.cur_tables = {}
+        self.render_chips()
+        self.refresh_stats()
+        self.toast(tr("tp.reset.done"))
+        self.add_log(tr("tp.reset.done"))
+
     def backup_stats(self, reason="manual"):
         d = os.path.join(DATA, "backups")
         os.makedirs(d, exist_ok=True)
@@ -2991,6 +3017,12 @@ class Main(QMainWindow):
             self.add_log("+ " + step_text(ev[1]))
         elif kind == "rec_align":
             self.rec_align()
+        elif kind == "pitch":
+            self.cfg["settings"]["storage_pitch"] = ev[1]
+            e = self.inputs.get(("settings", "storage_pitch"))
+            if e is not None:
+                e.setText(num(ev[1]))
+            self.persist()
         elif kind == "gain":
             self.cfg["settings"]["compass_gain"] = ev[1]
             self.cfg["settings"]["px_per_90deg"] = ev[2]

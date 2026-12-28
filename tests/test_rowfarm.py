@@ -58,6 +58,14 @@ class SimEngine(engine.Engine):
         super().__init__(queue.Queue())
         self.w, self.cfg, self.vision = w, cfg, FakeVision(w)
         self.logs = []
+        self.clock = lambda: w.t
+
+    def table_icon(self):
+        """Іконка над столом перед ботом: зелена галочка (готово) / годинник (росте) / не видно."""
+        w = self.w
+        if w.at == "storage" or w.at in w.miss:
+            return None
+        return "ready" if w.ready(w.at) else "growing"
 
     def log(self, m):
         self.logs.append(str(m))
@@ -223,6 +231,48 @@ def test_restart_does_not_double_harvest():
     st, wait, why = one_pass(rf2, w)
     assert st["harvested"] == 0 and st["growing"] == 6
     assert all(v == 1 for v in w.harvested.values())
+
+
+def test_wrong_timer_does_not_skip_ready_table():
+    """Таймер каже «зібрано 6 хв тому», але стіл готовий (іконка з галочкою) — бот все одно збирає."""
+    w = World()
+    rf, e = make(w)
+    rf.st["done"]["Стіл 3"] = w.t - 6 * 60      # помилковий запис
+    st, _, _ = one_pass(rf, w)
+    assert st["tables"]["Стіл 3"] == "ok" and w.harvested.get("Стіл 3") == 1
+
+
+def test_not_ready_table_is_quick():
+    """Недозрілий стіл: бот бачить годинник і йде далі без пошуку і без натискання E."""
+    w = World(ripe_at={n: T0 + 3600 for n in NAMES})
+    rf, e = make(w)
+    t0 = w.t
+    st, _, why = one_pass(rf, w)
+    assert st["not_ready"] == 6 and sum(w.presses.values()) == 0 and why == "rf.why_pending"
+    per_table = [m for m in e.logs if "seek" in m.lower() or "довер" in m.lower()]
+    assert not per_table
+
+
+def test_storage_aim_tilts_camera_down_and_learns():
+    """Меню шафи видно лише з камерою на 16° вниз: бот сам нахиляє, відкриває, повертає камеру і запам'ятовує."""
+    w = World()
+    rf, e = make(w)
+    pitch = {"v": 0.0}
+    ppd = e.cfg["settings"]["px_per_90deg"] / 90
+    e.mouse_dy = lambda dy: pitch.__setitem__("v", pitch["v"] + dy / ppd)
+    e.mouse_dx = lambda dx: None
+    e.storage_in_view = lambda: abs(pitch["v"] - 16) < 0.5
+    e.emit = lambda *a: None
+    cur = e.aim_storage()
+    assert cur == (0, 16, 0) and e.cfg["settings"]["storage_pitch"] == 16
+    e.unaim_storage(cur)
+    assert abs(pitch["v"]) < 1e-6
+    tried = []
+    e.storage_in_view = lambda: (tried.append(pitch["v"]), abs(pitch["v"] - 16) < 0.5)[1]
+    assert e.aim_storage() == (0, 16, 0) and len(tried) == 2   # наступного разу — одразу вивчений нахил
+    e.unaim_storage((0, 16, 0))
+    e.storage_in_view = lambda: False
+    assert e.aim_storage() is None and abs(pitch["v"]) < 1e-6   # не знайшли — камера на місці
 
 
 def test_route_without_storage_does_not_start():

@@ -73,32 +73,22 @@ class RowFarm:
     def run_pass(self, stats):
         self.harvested = 0
         stats["table_n"] = len(self.tables())
-        self.e.verify_harvest = True
-        try:
-            for s in self.route:
-                self.e.checkpoint()
-                t = s.get("type")
-                if t == "harvest":
-                    self.harvest(s, stats)
-                elif t == "deposit":
-                    self.deposit(stats)
-                else:
-                    self.e.run_steps([s], stats)
-        finally:
-            self.e.verify_harvest = False
+        for s in self.route:
+            self.e.checkpoint()
+            t = s.get("type")
+            if t == "harvest":
+                self.harvest(s, stats)
+            elif t == "deposit":
+                self.deposit(stats)
+            else:
+                self.e.run_steps([s], stats)
 
     def harvest(self, s, stats):
         name = s.get("name") or "?"
-        now = self.clock()
-        if self.fresh(name, now):
-            # зібрано в цьому рості — E не тиснемо
-            stats["table_i"] = stats.get("table_i", 0) + 1
-            self.e.emit("progress", stats["table_i"], stats.get("table_n", 0))
-            stats["growing"] += 1
-            stats["tables"][name] = "growing"
-            self.e.emit("table", name, "growing")
-            return
-        self.e.last_ok.pop(name, None)   # рішення «росте/ні» тут приймає розумний режим, не таймер двигуна
+        # двигун сам дивиться на іконку столу: «готово» — збирає навіть якщо таймер каже «росте»,
+        # «росте» — одразу далі; таймер лише вирішує, чи шукати стіл, якщо іконки не видно
+        if name in self.st["done"]:
+            self.e.last_ok[name] = self.st["done"][name]
         self.e.run_steps([s], stats)
         status = stats["tables"].get(name)
         if status == "ok":

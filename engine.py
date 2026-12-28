@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.6.2"
+APP_VERSION = "3.6.3"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -77,7 +77,7 @@ def ensure_data():
                     pass
 
 DEFAULT_CONFIG = {
-    "settings": {"grow_wait_min": 60, "retry_min": 10, "start_delay": 3, "after_move_pause": 0.15,
+    "settings": {"grow_wait_min": 60, "retry_min": 10, "storage_pitch": 0, "start_delay": 3, "after_move_pause": 0.15,
                  "px_per_90deg": 600, "key_hold": 0.08, "focus_guard": True, "max_errors": 5,
                  "max_lost_cycles": 3, "debug_shots": True},
     # ціна одного мішка: зелений $4.000, золотий $8.000 (з підказки в грі: 6 шт ≈ $48.000),
@@ -454,6 +454,46 @@ class Vision:
         gray, _ = self.grab_frac(self.cfg.get("search_region"))
         return self.match(name, gray, self.cfg.get("threshold", 0.8))[0] >= self.cfg.get("threshold", 0.8)
 
+    def table_icons(self, thr=None, scale=0.5):
+        """Іконки над столами на екрані: [{"x", "y", "ready", "score"}] (екранні координати центру).
+        Рамку іконки шукаємо шаблоном «Harvest» (він схожий і на іконку «росте», тому поріг нижчий),
+        а «готово» відрізняємо за лаймово-зеленою галочкою: в іконці з годинником зеленого нема."""
+        if not self.has("harvest_prompt"):
+            return []
+        thr = float(self.cfg.get("icon_threshold", 0.68)) if thr is None else thr
+        cv2, np = self.cv2, self.np
+        bgr, mon = self.grab_bgr(self.cfg.get("search_region"))
+        s = self.tscale("harvest_prompt")
+        small = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        found = []   # (score, x, y, w, h) — іконка буває меншою, коли стіл далі
+        for k in self.cfg.get("icon_scales", (1.0, 0.86, 0.74, 1.15)):
+            tpl = self._tpl("harvest_prompt", s * scale * k)
+            if tpl.shape[0] > gray.shape[0] or tpl.shape[1] > gray.shape[1] or min(tpl.shape) < 6:
+                continue
+            res = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+            th_, tw = tpl.shape
+            for _ in range(10):
+                _, sc, _, loc = cv2.minMaxLoc(res)
+                if sc < thr:
+                    break
+                x, y = loc
+                res[max(0, y - th_):y + th_ + 1, max(0, x - tw):x + tw + 1] = -1
+                found.append((sc, x, y, tw, th_))
+        found.sort(reverse=True)
+        out, taken = [], []
+        for sc, x, y, tw, th_ in found:
+            cx, cy = x + tw / 2, y + th_ / 2
+            if any(abs(cx - a) < max(tw, b2) * 0.7 and abs(cy - c) < max(th_, b2) * 0.7 for a, c, b2 in taken):
+                continue
+            taken.append((cx, cy, max(tw, th_)))
+            crop = small[y:y + th_, x:x + tw]
+            hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+            lime = ((hsv[..., 0] >= 30) & (hsv[..., 0] <= 55) & (hsv[..., 1] > 110) & (hsv[..., 2] > 140)).mean()
+            out.append({"x": mon["left"] + int(cx / scale), "y": mon["top"] + int(cy / scale),
+                        "ready": bool(lime > 0.008), "score": float(sc), "lime": float(lime)})
+        return out
+
     def find_screen(self, name, frac, thr):
         """Де на екрані шаблон: (x, y) центру в екранних координатах або None."""
         gray, mon = self.grab_frac(frac)
@@ -511,6 +551,7 @@ class Engine:
         self.vision = None
         self.scanner = None
         self.last_ok = {}  # стіл → коли востаннє зібрано (щоб не тиснути E на кущах, які ще ростуть)
+        self.clock = time.time
 
     # --- службове
     def emit(self, *a):
@@ -827,97 +868,112 @@ class Engine:
             time.sleep(0.01)
         self.sleep(0.2)
 
+    def table_icon(self):
+        """Іконка столу перед нами (найближча до прицілу): 'ready' | 'growing' | None (не видно)."""
+        if not (self.vision and self.vision.has("harvest_prompt")):
+            return "ready"   # знімка нема — по-старому: просто тиснемо E
+        icons = self.vision.table_icons()
+        if not icons:
+            return None
+        m = self.vision.sct.monitors[1]
+        cx, cy = m["left"] + m["width"] / 2, m["top"] + m["height"] / 2
+        near = min(icons, key=lambda i: (i["x"] - cx) ** 2 + (i["y"] - cy) ** 2 * 0.5)
+        if abs(near["x"] - cx) > m["width"] * float(self.cfg["harvest"].get("icon_max_dx", 0.3)):
+            return None
+        return "ready" if near["ready"] else "growing"
+
+    def _look_table(self):
+        """Два погляди поспіль, щоб один «смазаний» кадр не вирішував: готово / росте / не видно."""
+        a = self.table_icon()
+        if a is None:
+            return None
+        self.sleep(0.15)
+        b = self.table_icon()
+        return a if a == b else (b or a)
+
+    def _press_harvest(self, h, key):
+        if h.get("mode", "press") == "hold":
+            self.key_down(key)
+            try:
+                self.sleep(h.get("duration", 5.5))
+            finally:
+                self.key_up(key)
+        else:
+            self.tap(key)
+            self.sleep(h.get("duration", 5.5))
+
     def harvest(self, s, stats):
+        """Біля столу: подивитись на його іконку (готово / росте); готово — E і перевірити, що зібрано.
+        Нічого не видно — трохи довернути камеру. Не чекає даремно біля недозрілого і не пропускає готовий."""
         h = self.cfg["harvest"]
         name = s.get("name") or tr("step.table")
         key = h.get("key", "e")
         turned = 0
         grow = self.cfg["settings"].get("grow_wait_min", 60) * 60
-        ago = time.time() - self.last_ok.get(name, 0)
-        if ago < grow * 0.92:  # зібраний недавно — ще росте, не чіпаємо
+        ago = self.clock() - self.last_ok.get(name, 0)
+        recent = ago < grow * 0.92
+        state = self._look_table()
+        if state is None and recent:
+            # нещодавно зібрано і іконки не видно — не витрачаємо час на пошук
             self.log(tr("e.growing", n=table_name(name), m=f"{ago / 60:.0f}"))
             stats["growing"] += 1
             stats["tables"][name] = "growing"
             self.emit("table", name, "growing")
             return
-        if self.vision.has("harvest_prompt") and not self.vision.find("harvest_prompt"):
-            # довернути камеру трохи вліво/вправо, поки не з'явиться «Harvest»
-            found = False
+        if state is None:
             deg_px = self.cfg["settings"]["px_per_90deg"] / 90
-            for deg in h.get("seek_degrees", [4, -4, 8, -8, 13, -13, 18, -18]):
+            for deg in h.get("seek_degrees", [4, -4, 8, -8, 13, -13]):
                 target = int(deg * deg_px)
                 self.mouse_dx(target - turned)
                 turned = target
                 self.sleep(0.2)
-                if self.vision.find("harvest_prompt"):
-                    found = True
+                state = self._look_table()
+                if state is not None:
                     self.log(tr("e.seek", n=table_name(name), d=deg))
                     stats.setdefault("seek", {})[name] = deg
                     break
-            if not found:
+            if state is None:
                 self.mouse_dx(-turned)
                 self.log(tr("e.no_menu", n=table_name(name)))
                 stats["missed"] += 1
                 stats["tables"][name] = "miss"
                 self.emit("table", name, "miss")
                 return
-        status = "ok"
-        check = h.get("check_not_ready", True) and self.vision.has("not_ready")
-        if h.get("mode", "press") == "hold":
-            self.key_down(key)
-            try:
-                end = time.time() + h.get("duration", 5.5)
-                t_check = time.time() + 1.0
-                while time.time() < end:
-                    self.sleep(0.1)
-                    if check and time.time() >= t_check:
-                        t_check = end + 1
-                        if self.vision.find("not_ready"):
-                            status = "not_ready"
-                            break
-            finally:
-                self.key_up(key)
-        else:
-            self.tap(key)
-            if check:
-                self.sleep(0.9)
-                if self.vision.find("not_ready"):
-                    status = "not_ready"
-            if status == "ok":
-                self.sleep(max(0.0, h.get("duration", 5.5) - (0.9 if check else 0)))
-        if status == "ok" and getattr(self, "verify_harvest", False) and self.vision.has("harvest_prompt"):
-            # розумний режим: переконатись, що «Harvest» зник; якщо ні — натиснути ще раз
-            for attempt in range(2):
-                self.sleep(0.5)
-                if not self.vision.find("harvest_prompt"):
-                    break
-                if attempt == 1:
-                    status = "fail"
-                    break
+        if state == "growing":
+            st_ = "growing" if recent else "not_ready"
+            if st_ == "growing":
+                self.log(tr("e.growing", n=table_name(name), m=f"{ago / 60:.0f}"))
+                stats["growing"] += 1
+            else:
+                self.log(tr("e.not_ready", n=table_name(name)))
+                stats["not_ready"] += 1
+            if turned:
+                self.mouse_dx(-turned)
+                self.sleep(0.15)
+            stats["tables"][name] = st_
+            self.emit("table", name, st_)
+            return
+        # готово: E і перевірити, що іконка змінилась (галочка зникла)
+        status = "fail"
+        for attempt in range(2):
+            if attempt:
                 self.log(tr("e.harvest_again", n=table_name(name)))
-                if h.get("mode", "press") == "hold":
-                    self.key_down(key)
-                    try:
-                        self.sleep(h.get("duration", 5.5))
-                    finally:
-                        self.key_up(key)
-                else:
-                    self.tap(key)
-                    self.sleep(h.get("duration", 5.5))
+            self._press_harvest(h, key)
+            self.sleep(0.4)
+            if self._look_table() != "ready":
+                status = "ok"
+                break
         if status == "fail":
             self.log(tr("rf.fail", n=table_name(name)))
             stats["not_ready"] += 1
-        elif status == "ok":
+        else:
             for _ in range(int(h.get("pickup_presses", 0))):
                 self.sleep(h.get("pickup_gap", 0.4))
                 self.tap(h.get("pickup_key", key))
             self.log(tr("e.harvested", n=table_name(name)))
             stats["harvested"] += 1
-            self.last_ok[name] = time.time()
-            stats.setdefault("tt", {})[name] = round(time.time())
-        else:
-            self.log(tr("e.not_ready", n=table_name(name)))
-            stats["not_ready"] += 1
+            self.last_ok[name] = self.clock()
+            stats.setdefault("tt", {})[name] = round(self.clock())
         self.sleep(h.get("after", 0.3))
         if turned:
             self.mouse_dx(-turned)  # повернути камеру як було, щоб маршрут не збився
@@ -926,6 +982,79 @@ class Engine:
         self.emit("table", name, status)
 
     # --- сейф
+    def mouse_dy(self, dy):
+        """Камера вгору/вниз (dy > 0 — вниз)."""
+        n = max(1, abs(int(dy)) // 40)
+        done = 0
+        for i in range(1, n + 1):
+            self.checkpoint()
+            t_ = round(dy * i / n)
+            di.moveRel(0, t_ - done, relative=True)
+            done = t_
+            time.sleep(0.01)
+
+    def storage_in_view(self):
+        """Чи перед прицілом меню сховища (сейф / шафа / тумба…): True / False; None — не можемо прочитати."""
+        ocr = getattr(self.scanner, "ocr", None)
+        if ocr is None or not getattr(ocr, "ok", False) or not (self.vision and self.vision.enabled):
+            return None
+        import smartvision as sv
+        img = self.vision.grab_bgr(None)[0]
+        x0, y0, x1, y1 = sv.frac_box(img.shape, sv.MENU_REGION)
+        kind = sv.parse_menu(ocr.words(img[y0:y1, x0:x1]))[0]
+        return kind == "storage"
+
+    def _aim_move(self, cur, new):
+        ppd = self.cfg["settings"]["px_per_90deg"] / 90.0
+        if new[0] != cur[0]:
+            self.mouse_dx((new[0] - cur[0]) * ppd)
+        if new[1] != cur[1]:
+            self.mouse_dy((new[1] - cur[1]) * ppd)
+        fwd = round(new[2] - cur[2], 2)
+        if fwd:
+            k = "w" if fwd > 0 else "s"
+            self.key_down(k)
+            try:
+                self.sleep(abs(fwd))
+            finally:
+                self.key_up(k)
+        self.sleep(0.25)
+
+    def aim_storage(self):
+        """Навести приціл на сховище, щоб E відкрила його: якщо меню не видно — камера вниз, трохи вбік,
+        крок уперед. Повертає зсув (градуси вбік, градуси вниз, секунди вперед), який потім відкотити;
+        None — не знайшли (камеру вже повернуто). Вдалий нахил униз запам'ятовується."""
+        seen = self.storage_in_view()
+        if seen is None:
+            pitch = float(self.cfg["settings"].get("storage_pitch", 0) or 0)
+            if pitch:
+                self._aim_move((0, 0, 0), (0, pitch, 0))
+            return (0, pitch, 0)
+        if seen:
+            return (0, 0, 0)
+        learned = float(self.cfg["settings"].get("storage_pitch", 0) or 0)
+        tries = ([(0, learned, 0)] if learned else []) + [
+            (0, 8, 0), (0, 16, 0), (0, 24, 0), (-6, 14, 0), (6, 14, 0), (0, -8, 0),
+            (0, 10, 0.15), (0, 20, 0.15), (-6, 16, 0.15), (6, 16, 0.15)]
+        cur = (0, 0, 0)
+        for tgt in tries:
+            self.checkpoint()
+            self._aim_move(cur, tgt)
+            cur = tgt
+            if self.storage_in_view():
+                if tgt[0] == 0 and tgt[2] == 0 and tgt[1] != learned:
+                    self.cfg["settings"]["storage_pitch"] = tgt[1]
+                    self.emit("pitch", tgt[1])
+                self.log(tr("e.storage_aimed", d=f"{tgt[1]:+.0f}", s=f"{tgt[0]:+.0f}", f=f"{tgt[2]:.2f}"))
+                return cur
+        self._aim_move(cur, (0, 0, 0))
+        self.log(tr("e.storage_not_found"))
+        return None
+
+    def unaim_storage(self, cur):
+        if cur and any(cur):
+            self._aim_move(cur, (0, 0, 0))
+
     def _bag_template(self, gray):
         """Шаблон іконки мішка під масштаб інтерфейсу гри. Якщо на розрахунковому масштабі
         збігу нема — пробує інші (інтерфейс гри масштабується не завжди пропорційно) і запам'ятовує вдалий."""
@@ -1039,6 +1168,13 @@ class Engine:
         while j > i and steps[j - 1]["type"] in ("press", "wait"):  # закрити сейф
             j -= 1
         opening, middle, closing = steps[:i], steps[i:j], steps[j:]
+        aim = self.aim_storage()
+        try:
+            return self._deposit_open(stats, opening, middle, closing)
+        finally:
+            self.unaim_storage(aim)
+
+    def _deposit_open(self, stats, opening, middle, closing):
         self.run_steps(opening, stats)
         self.sleep(0.5)
         before = self._read_header()
