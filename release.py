@@ -18,7 +18,10 @@ def main():
     notes = open(sys.argv[1], encoding="utf-8").read().strip() if len(sys.argv) > 1 else f"ROB RUN Farm Bot {APP_VERSION}"
     notes += f"\n\nSHA-256 (RobRunFarmBot_Setup_{APP_VERSION}.exe): {sha}"
     tag = f"v{APP_VERSION}"
-    subprocess.run([GH, "release", "create", tag, setup, os.path.join(HERE, "release", "ЯК_ВСТАНОВИТИ.txt"),
+    guide = os.path.join(HERE, "build", "INSTALL_UA.txt")   # GitHub не любить кирилицю в назвах файлів
+    os.makedirs(os.path.dirname(guide), exist_ok=True)
+    shutil.copy(os.path.join(HERE, "release", "ЯК_ВСТАНОВИТИ.txt"), guide)
+    subprocess.run([GH, "release", "create", tag, setup, guide + "#Як встановити (UA).txt",
                     "--repo", UPDATE_REPO, "--title", f"{tag}", "--notes", notes, "--latest"], check=True)
     print("ok:", f"https://github.com/{UPDATE_REPO}/releases/tag/{tag}", sha)
 
