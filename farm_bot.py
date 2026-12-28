@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDoub
 
 import ui_theme as th
 from ui_theme import P, font, icon, num_font
-from ui_widgets import (Badge, BagsStat, Bar, Card, Chip, Dialog, Donut, Dot, HistoryStrip, RouteMap, RunsChart,
+from ui_widgets import (Badge, BagsStat, Bar, Card, Chip, Dialog, Donut, Dot, HistoryStrip, PlanView, RouteMap, RunsChart,
                         Segmented, Stat, Switch, Toast, button, hbox, hline, lab, vbox)
 
 import i18n  # noqa: E402
@@ -912,7 +912,7 @@ class Main(QMainWindow):
         self.cb_preset.setMinimumWidth(230)
         self.cb_preset.setToolTip(tr("lib.combo_tip"))
         self.cb_preset.activated.connect(self._combo_preset)
-        self.seg_mode = Segmented(["route", "smart"], [tr("mode.route"), tr("mode.smart")],
+        self.seg_mode = Segmented(["route", "layout", "smart"], [tr("mode.route"), tr("mode.layout"), tr("mode.smart")],
                                   self.cfg.get("mode", "route"))
         self.seg_mode.changed.connect(self.set_mode)
         self.route_row = QWidget()
@@ -921,9 +921,10 @@ class Main(QMainWindow):
         rr.setContentsMargins(0, 0, 0, 0)
         self.route_row.setLayout(rr)
         self.smart_row = lab(tr("mode.smart.h"), "dim", wrap=True)
+        self.layout_row = lab("", "dim", wrap=True)
         left = vbox(hbox(self.hero_dot, self.lbl_title, self.pill, "stretch", spacing=8), self.lbl_step, 6,
-                    hbox(lab(tr("mode.l"), "muted"), self.seg_mode, 10, self.route_row, self.smart_row, "stretch",
-                         spacing=10), spacing=6)
+                    hbox(lab(tr("mode.l"), "muted"), self.seg_mode, 10, self.route_row, self.smart_row,
+                         self.layout_row, "stretch", spacing=10), spacing=6)
         self.apply_mode_ui()
         self.sw_once = Switch(self.once)
         self.sw_once.toggled.connect(lambda v: setattr(self, "once", v))
@@ -1028,7 +1029,7 @@ class Main(QMainWindow):
             return bool(tpl.get(k)) and os.path.exists(self.tpl_path(tpl[k]))
         heads = {s.get("heading") for s in r if s.get("type") == "align"} & set(SIDES) or {self.cfg["route_side"]}
         runs = bool(self.stats["cycles"])
-        smart_on = self.cfg.get("mode") == "smart"
+        smart_on = self.cfg.get("mode") in ("smart", "layout")
         return {"route": smart_on or (any(s["type"] == "harvest" for s in r) and any(s["type"] == "deposit" for s in r)),
                 "compass": all(has("compass_" + h) for h in heads),
                 "bag": has("harvest_bag"),
@@ -1089,7 +1090,10 @@ class Main(QMainWindow):
         self.refresh_tables()
 
     def render_chips(self):
-        if self.cfg.get("mode") == "smart":
+        if self.cfg.get("mode") == "layout":
+            pl, _ = self.layout_plan()
+            names = pl.order() if pl else []
+        elif self.cfg.get("mode") == "smart":
             names = [t["name"] for t in self.cfg["smart"].get("tables", [])]
             names += [n for n in self.cur_tables if n not in names]
         else:
@@ -1736,7 +1740,7 @@ class Main(QMainWindow):
         self.seg_side_home.set(side)
         self.lbl_side_home.setText(tr("side.line", h=side, t=plural(self.count_tables(), "n.tables")) if self.cfg["route"] else
                                    tr("side.line_empty", h=side))
-        self.side_route.setText("AI" if self.cfg.get("mode") == "smart" else side)
+        self.side_route.setText({"smart": "AI", "layout": "MAP"}.get(self.cfg.get("mode"), side))
         self.refresh_library()
 
     # --- бібліотека маршрутів
@@ -2166,6 +2170,27 @@ class Main(QMainWindow):
                    button(tr("btn.smart_reset"), "refresh", "ghost", self.reset_smart), "stretch", spacing=8,
                    margins=(0, 8, 0, 0)))
 
+        c = section(1, tr("sec.layout"), "grid")
+        c.add(lab(tr("lay.h"), "dim", wrap=True))
+        self.plan_view = PlanView()
+        self.plan_view.setMinimumHeight(360)
+        c.add(self.plan_view)
+        self.plan_lab = lab("", "body", wrap=True)
+        c.add(self.plan_lab)
+        seg_start = Segmented(["C", "S"], [tr("lay.seg.C"), tr("lay.seg.S")],
+                              self.cfg["layout"].get("start", "C"))
+        seg_start.changed.connect(self.set_layout_start)
+        c.add(Field(tr("f.lstart"), tr("f.lstart.h"), seg_start))
+        entry(c, "layout", "sec_per_cell", "f.spc", float, "f.spc.h")
+        entry(c, "layout", "per_trip", "f.trip", int, "f.trip.h")
+        c.add(hbox(button(tr("lay.import"), "import", "soft", self.import_plan),
+                   button(tr("lay.export"), "export", "ghost", self.export_plan), "stretch",
+                   spacing=8, margins=(0, 8, 0, 0)))
+        c.add(hbox(button(tr("lay.std"), "refresh", "ghost", self.default_plan),
+                   button(tr("lay.journal"), "folder", "ghost", lambda: self.open_data("logs")), "stretch",
+                   spacing=8))
+        self.refresh_layout()
+
         c = section(1, tr("sec.prices"), "money")
         entry(c, "prices", "green", "f.green", float, "f.green.h")
         entry(c, "prices", "purple", "f.purple", float, "f.purple.h")
@@ -2422,12 +2447,102 @@ class Main(QMainWindow):
         self.add_log(tr("mode.set", m=tr("mode." + v)))
 
     def apply_mode_ui(self):
-        smart_on = self.cfg.get("mode") == "smart"
-        self.route_row.setVisible(not smart_on)
-        self.smart_row.setVisible(smart_on)
-        self.seg_mode.set(self.cfg.get("mode", "route"))
+        mode = self.cfg.get("mode", "route")
+        self.route_row.setVisible(mode == "route")
+        self.smart_row.setVisible(mode == "smart")
+        self.layout_row.setVisible(mode == "layout")
+        self.seg_mode.set(mode)
+        self.refresh_layout()
         if hasattr(self, "side_route"):
-            self.side_route.setText("AI" if smart_on else self.cfg["route_side"])
+            self.side_route.setText({"smart": "AI", "layout": "MAP"}.get(mode, self.cfg["route_side"]))
+
+    # --- план кімнати
+    def layout_plan(self):
+        import layout as lay
+        lc = self.cfg.setdefault("layout", {})
+        try:
+            pl = lay.Plan(lc.get("plan") or lay.DEFAULT_PLAN)
+            if lc.get("top") is not None:
+                pl.top = float(lc["top"])
+            return pl, ""
+        except Exception as e:  # битий файл плану
+            return None, str(e)
+
+    def refresh_layout(self):
+        pl, err = self.layout_plan()
+        lc = self.cfg.get("layout", {})
+        start = lc.get("start", "C")
+        if pl:
+            try:
+                sm = pl.summary(start)
+                legs = pl.legs(start)
+            except Exception as e:
+                pl, err, sm, legs = None, str(e), None, []
+        if pl:
+            name = lc.get("plan_name") or tr("lay.default")
+            txt = tr("lay.sum", p=name, t=sm["tables"], s=sm["stops"], c=sm["cells"],
+                     st=tr("lay.start." + start))
+        else:
+            txt = tr("lay.bad", e=err)
+            legs = []
+        if hasattr(self, "layout_row"):
+            self.layout_row.setText(txt)
+        if hasattr(self, "plan_view"):
+            self.plan_view.set(pl, legs, err)
+            self.plan_lab.setText(txt + ("\n" + tr("lay.warn", w="; ".join(pl.warnings)) if pl and pl.warnings else ""))
+
+    def import_plan(self):
+        import layout as lay
+        p, _ = QFileDialog.getOpenFileName(self, tr("lay.import"), "", "JSON (*.json)")
+        if not p:
+            return
+        try:
+            data = lay.load_plan(p)
+        except Exception as e:
+            self.info(tr("lay.import"), tr("lay.bad", e=e), warn=True)
+            return
+        lc = self.cfg.setdefault("layout", {})
+        lc["plan"], lc["plan_name"], lc["top"] = data, os.path.splitext(os.path.basename(p))[0], None
+        self.persist()
+        self._reset_layout_state()
+        self.refresh_layout()
+        self.render_chips()
+        self.toast(tr("lay.imported"))
+
+    def default_plan(self):
+        lc = self.cfg.setdefault("layout", {})
+        lc["plan"], lc["plan_name"], lc["top"] = None, None, None
+        self.persist()
+        self._reset_layout_state()
+        self.refresh_layout()
+        self.render_chips()
+
+    def export_plan(self):
+        import layout as lay
+        pl, _ = self.layout_plan()
+        if not pl:
+            return
+        p, _ = QFileDialog.getSaveFileName(self, tr("lay.export"), "robrun_plan.json", "JSON (*.json)")
+        if not p:
+            return
+        data = dict(pl.data, topCompassEstimate=pl.top)
+        data["cycle"] = {"ids": pl.summary()["ids"], "legs": pl.legs()}
+        data["first"] = {"ids": pl.summary("S")["ids"], "legs": pl.legs("S")} if pl.start else None
+        data["unload"] = {t: [list(q) for q in pl.path(pl.stop(t), pl.stop(pl.storage))] for t in pl.tables}
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        self.toast(tr("lay.exported"))
+
+    def set_layout_start(self, v):
+        self.cfg.setdefault("layout", {})["start"] = v
+        self.persist()
+        self.refresh_layout()
+
+    def _reset_layout_state(self):
+        try:
+            os.remove(os.path.join(DATA, "layout_state.json"))
+        except OSError:
+            pass
 
     def reset_smart(self):
         if not self.confirm(tr("smart.reset.t"), tr("smart.reset.q")):
@@ -2654,7 +2769,11 @@ class Main(QMainWindow):
         if self.recorder.active:
             return
         if not self.engine.alive:
-            if self.cfg.get("mode") != "smart" and not self.cfg["route"]:
+            if self.cfg.get("mode") == "layout" and not self.layout_plan()[0]:
+                self.info(tr("mode.layout"), tr("lay.bad", e=self.layout_plan()[1]), warn=True)
+                self.show_page("settings")
+                return
+            if self.cfg.get("mode") == "route" and not self.cfg["route"]:
                 if any(self.cfg["routes"].values()):
                     self.info(tr("no_route.t"), tr("side.empty_run", h=self.cfg["route_side"]), warn=True)
                 else:
@@ -2790,6 +2909,11 @@ class Main(QMainWindow):
             self.refresh_onboard()
             if ev[2] in ("storages", "map"):
                 self.refresh_storages()
+            if ev[1] == "layout" and ev[2] in ("sec_per_cell", "top"):
+                e = self.inputs.get(("layout", ev[2]))
+                if e is not None:
+                    e.setText(num(ev[3]))
+                self.refresh_layout()
             if ev[2] == "table_count":
                 e = self.inputs.get(("smart", "table_count"))
                 if e is not None:

@@ -461,11 +461,13 @@ T.update({
 
 
 def table_name(name):
-    """«Стіл 3» / «Table 3» → назва поточною мовою; свої назви — як є."""
+    """«Стіл 3» / «Table 3» → назва поточною мовою; T3 (стіл зі схеми кімнати) → «Стіл T3»; свої назви — як є."""
     import re
     m = re.fullmatch(r"(?:Стіл|Table)\s*(\d+)", (name or "").strip())
     if m:
         return tr("table_n", n=int(m.group(1)))
+    if re.fullmatch(r"T\d+", (name or "").strip()):
+        return tr("table_t", n=name.strip())
     return name or tr("step.table")
 
 
@@ -1046,4 +1048,60 @@ T.update({
 T.update({
     "f.tcount.h": ("Бот рахує сам під час розвідки кімнати. Помилився — виправ тут",
                    "The bot counts them itself during the room survey. Wrong? Fix it here"),
+})
+
+T.update({
+    "table_t": ("Стіл {n}", "Table {n}"),
+    "mode.layout": ("План", "Plan"),
+    "sec.layout": ("План кімнати", "Room plan"),
+    "lay.h": ("Столи й сховище в Grow Room завжди стоять на тих самих місцях, тому бот не шукає їх, а ходить "
+              "по схемі: від шафи по всіх столах і назад. Перед кожним столом він перевіряє меню біля прицілу. "
+              "Старт — стоячи перед шафою (або біля сходів, якщо так вибрано). Свою схему можна завантажити з JSON.",
+              "Tables and storage in the Grow Room always stand in the same places, so the bot doesn't search — it "
+              "follows the plan: from the wardrobe past every table and back. At each table it checks the menu "
+              "next to the crosshair. Start facing the wardrobe (or at the stairs, if chosen). You can load your own "
+              "plan from JSON."),
+    "lay.default": ("Grow Room (стандартний)", "Grow Room (default)"),
+    "lay.sum": ("{p}: {t} столів · {s} зупинок · {c} клітин · старт: {st}",
+                "{p}: {t} tables · {s} stops · {c} cells · start: {st}"),
+    "lay.bad": ("План не підходить: {e}", "The plan doesn't work: {e}"),
+    "lay.warn": ("Увага: {w}", "Note: {w}"),
+    "lay.start.C": ("біля шафи", "at the wardrobe"),
+    "lay.start.S": ("біля сходів", "at the stairs"),
+    "lay.seg.C": ("Шафа", "Wardrobe"),
+    "lay.seg.S": ("Сходи", "Stairs"),
+    "lay.import": ("Завантажити план", "Load plan"),
+    "lay.export": ("Зберегти план", "Save plan"),
+    "lay.std": ("Стандартний план", "Default plan"),
+    "lay.journal": ("Журнал маршруту", "Route log"),
+    "lay.imported": ("План завантажено", "Plan loaded"),
+    "lay.exported": ("План збережено", "Plan saved"),
+    "f.lstart": ("Звідки старт", "Start point"),
+    "f.lstart.h": ("Лише для першого заходу. Далі бот завжди починає від шафи.",
+                   "First run only. After that the bot always starts from the wardrobe."),
+    "f.spc": ("Секунд ходьби на клітину", "Walking seconds per cell"),
+    "f.spc.h": ("Швидкість для схеми. Бот уточнює її сам, коли знаходить стіл трохи ближче або далі.",
+                "Speed for the plan. The bot refines it itself when it finds a table a bit closer or farther."),
+    "f.trip": ("Столів за один рюкзак", "Tables per bag"),
+    "f.trip.h": ("Після стількох столів бот несе мішки до шафи і повертається. 0 — усі столи за раз.",
+                 "After this many tables the bot takes the bags to the wardrobe and comes back. 0 — all at once."),
+    "lay.started": ("План кімнати: {n} столів, коло {c} клітин", "Room plan: {n} tables, loop of {c} cells"),
+    "lay.go": ("Іду: {t}", "Going to: {t}"),
+    "lay.storage": ("шафа", "wardrobe"),
+    "lay.no_target": ("Не бачу: {t} — перевіряю ще раз", "Can't see: {t} — checking again"),
+    "lay.reloc": ("Позицію знайдено, будую шлях заново", "Position found, re-planning"),
+    "lay.pause": ("Пауза: {r}", "Paused: {r}"),
+    "lay.stopped": ("Бот зупинився, щоб не блукати. Постав персонажа перед шафою і запусти знову — "
+                    "вже зібрані столи він не чіпатиме.",
+                    "The bot stopped instead of wandering. Put the character in front of the wardrobe and start "
+                    "again — tables already done won't be touched."),
+    "lay.r.no_position": ("на старті не видно шафи (стань перед нею)", "no wardrobe in front at start (stand facing it)"),
+    "lay.r.no_path": ("на схемі немає проходу", "no passage on the plan"),
+    "lay.r.compass_lost": ("не читається компас", "can't read the compass"),
+    "lay.r.stuck": ("застряг — щось заважає пройти", "stuck — something is blocking the way"),
+    "lay.r.target_unknown": ("стола немає там, де він на схемі", "the table isn't where the plan says"),
+    "lay.r.storage_not_found": ("не знайшов шафу", "couldn't find the wardrobe"),
+    "lay.r.storage_full": ("шафа повна", "the wardrobe is full"),
+    "lay.r.storage_closed": ("шафа не відкрилась", "the wardrobe didn't open"),
+    "lay.r.deposit_unclear": ("незрозуміло, чи мішки склались", "unclear whether the bags were stored"),
 })
