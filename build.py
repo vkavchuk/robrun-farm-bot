@@ -2,7 +2,7 @@
 Збірка:  python build.py
   1) іконка assets/app.ico
   2) програма build/app/RobRunFarmBot/  (onedir — швидкий старт, без розпаковки при кожному запуску)
-  3) інсталятор release/RobRunFarmBot_Setup_<версія>.exe  (один файл, який можна скинути людям)
+  3) інсталятор release/RobRunFarmBot_Setup_<версія>.exe  (Inno Setup; один файл, який можна скинути людям)
 """
 
 import glob
@@ -120,9 +120,127 @@ def build_setup(app_root):
     return exe
 
 
+ISCC = [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),
+        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe", r"C:\Program Files\Inno Setup 6\ISCC.exe"]
+APP_ID = "{{5B0C2E7A-6F3D-4C1B-9E8A-2D7F4A9B1C63}"   # не міняти: за ним Windows впізнає програму при оновленні
+
+ISS = r"""
+#define AppVer "{ver}"
+[Setup]
+AppId={app_id}
+AppName={name}
+AppVersion={{#AppVer}}
+AppVerName={name} {{#AppVer}}
+AppPublisher=Vito
+AppPublisherURL=https://github.com/{repo}
+AppSupportURL=https://github.com/{repo}/issues
+AppUpdatesURL=https://github.com/{repo}/releases
+AppCopyright=(c) 2026 Vito <3
+VersionInfoVersion={{#AppVer}}
+VersionInfoCompany=Vito
+VersionInfoDescription={name} Setup
+VersionInfoProductName={name}
+DefaultDirName={{localappdata}}\Programs\RobRunFarmBot
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+PrivilegesRequired=lowest
+OutputDir={out}
+OutputBaseFilename=RobRunFarmBot_Setup_{{#AppVer}}
+SetupIconFile={icon}
+UninstallDisplayIcon={{app}}\RobRunFarmBot.exe
+UninstallDisplayName={name}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=no
+RestartApplications=no
+ShowLanguageDialog=auto
+
+[Languages]
+Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{{cm:CreateDesktopIcon}}"; GroupDescription: "{{cm:AdditionalIcons}}"
+
+[InstallDelete]
+; файли старої версії, щоб не лишалось сміття
+Type: filesandordirs; Name: "{{app}}\_internal"
+Type: files; Name: "{{app}}\uninstall.exe"
+
+[Files]
+Source: "{src}\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{{autoprograms}}\{name}"; Filename: "{{app}}\RobRunFarmBot.exe"
+Name: "{{autodesktop}}\{name}"; Filename: "{{app}}\RobRunFarmBot.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{{app}}\RobRunFarmBot.exe"; Description: "{{cm:LaunchProgram,{name}}}"; Flags: nowait postinstall skipifsilent
+Filename: "{{app}}\RobRunFarmBot.exe"; Flags: nowait; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := Pos('UPDATE', Uppercase(GetCmdTail)) > 0;
+end;
+
+function InitializeSetup: Boolean;
+var i: Integer;
+begin
+  // оновлення з програми: дочекатись, поки вона закриється
+  i := 0;
+  while CheckForMutexes('RobRunFarmBot_single_instance') and (i < 80) do begin
+    Sleep(500);
+    i := i + 1;
+  end;
+  Result := True;
+  if CheckForMutexes('RobRunFarmBot_single_instance') and not WizardSilent then
+    Result := MsgBox('Закрий ROB RUN Farm Bot і натисни OK. / Close ROB RUN Farm Bot and press OK.',
+                     mbInformation, MB_OKCANCEL) = IDOK;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // старий інсталятор (до 3.3.1) реєстрував програму під іншим ключем — прибрати дубль у «Програмах»
+  if CurStep = ssPostInstall then
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\RobRunFarmBot');
+end;
+"""
+
+
+def build_inno(app_root):
+    iscc = next((p for p in ISCC if os.path.exists(p)), None)
+    if not iscc:
+        sys.exit("Inno Setup 6 не знайдено (winget install JRSoftware.InnoSetup)")
+    from engine import UPDATE_REPO
+    # короткі шляхи: Inno Setup не любить шляхи довші за 260 символів
+    stage, out = os.path.join(WORK, "stage"), os.path.join(WORK, "out")
+    for d in (stage, out):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(app_root, stage)
+    os.makedirs(out)
+    shutil.copy(os.path.join(HERE, "assets", "app.ico"), os.path.join(WORK, "app.ico"))
+    iss = os.path.join(WORK, "setup.iss")
+    with open(iss, "w", encoding="utf-8-sig") as f:
+        f.write(ISS.format(ver=APP_VERSION, app_id=APP_ID, name=APP_NAME, repo=UPDATE_REPO, out=out,
+                           icon=os.path.join(WORK, "app.ico"), src=stage))
+    print("> ISCC", iss)
+    subprocess.run([iscc, "/Q", iss], check=True)
+    exe = os.path.join(REL, f"RobRunFarmBot_Setup_{APP_VERSION}.exe")
+    os.makedirs(REL, exist_ok=True)
+    shutil.move(os.path.join(out, os.path.basename(exe)), exe)
+    print(f"setup: {exe}  {os.path.getsize(exe) / 1e6:.0f} MB")
+    return exe
+
+
 if __name__ == "__main__":
     os.makedirs(WORK, exist_ok=True)
     make_icon()
     root = build_app()
-    if "--app-only" not in sys.argv:
+    if "--app-only" in sys.argv:
+        pass
+    elif "--old-setup" in sys.argv:   # старий інсталятор на PyInstaller (антивіруси часто плутають його з вірусом)
         build_setup(root)
+    else:
+        build_inno(root)

@@ -20,7 +20,7 @@ _by Vito <3 · грудень 2026_
 - Маршрут, налаштування, статистика і шаблони лежать окремо — у `%APPDATA%\RobRunFarmBot` (Налаштування → Про програму → «Відкрити»). Оновлення програми їх не чіпає.
 - Видалити: «Параметри → Програми → Встановлені програми → ROB RUN Farm Bot», або `uninstall.exe` у папці програми. Налаштування при видаленні залишаються, якщо не поставити галочку.
 - Windows може показати «Windows захистив ваш ПК» (SmartScreen), бо файл не підписаний сертифікатом: «Докладніше» → «Виконати в будь-якому разі».
-- Тихе встановлення: `RobRunFarmBot_Setup_3.3.0.exe --silent` (додатково `--dir <папка>`, `--no-desktop`, `--no-startmenu`).
+- Інсталятор зібраний Inno Setup. Тихе встановлення: `RobRunFarmBot_Setup_X.Y.Z.exe /VERYSILENT` (додатково `/DIR=<папка>`, `/TASKS=` — без ярлика на робочому столі).
 
 Угорі праворуч: мова **UA | EN** і кнопка теми (світла / темна). Обидва вибори запам'ятовуються.
 
@@ -127,6 +127,6 @@ python build.py
 
 ## Випуск нової версії (для розробника)
 1. Підняти `APP_VERSION` в `engine.py` і `installer.py`.
-2. `python build.py` → `release/RobRunFarmBot_Setup_X.Y.Z.exe`.
+2. `python build.py` → `release/RobRunFarmBot_Setup_X.Y.Z.exe` (потрібен Inno Setup 6: `winget install JRSoftware.InnoSetup`).
 3. `python release.py` — створить тег `vX.Y.Z` і реліз на GitHub з інсталятором і його SHA-256 (потрібен `gh auth login`).
 Програми користувачів побачать новий реліз при наступному запуску.

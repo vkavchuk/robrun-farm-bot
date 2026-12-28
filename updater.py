@@ -95,5 +95,6 @@ def download(info, progress=None, cancel=None, timeout=30):
 
 def apply(path, launch=True):
     """Запустити інсталятор в режимі оновлення; після цього програму треба закрити."""
-    args = [path, "--update", "--wait-pid", str(os.getpid())] + (["--launch"] if launch else [])
+    # інсталятор Inno Setup: тихо, дочекається закриття програми і запустить її знову (/UPDATE)
+    args = [path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"] + (["/UPDATE"] if launch else [])
     subprocess.Popen(args, close_fds=True, creationflags=0x00000008 | 0x00000200)  # DETACHED, NEW_GROUP
