@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.6.0"
+APP_VERSION = "3.6.1"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -698,7 +698,7 @@ class Engine:
         """Крок «Компас»: буква — по знімку букви (найточніше), якщо знімок є; інакше і для чисел — за
         градусами, які бот читає з компаса (цифри 15, 30 … 345 і букви)."""
         letter, deg = align_target(s)
-        if letter in SIDES and self.vision.has("compass_" + letter):
+        if letter and letter in tuple(SIDES) and self.vision.has("compass_" + letter):
             return self.align(letter, s.get("tolerance", 3))
         return self.align_deg(deg, s.get("tol_deg", 2.0))
 

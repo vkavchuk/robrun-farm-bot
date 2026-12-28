@@ -27,6 +27,7 @@ class World:
         self.deposits = []
         self.order = []
         self.popup_until = 0.0
+        self.heading = 37.0
 
     def ready(self, name):
         return self.t >= self.ripe_at.get(name, 0)
@@ -39,11 +40,11 @@ class FakeVision:
         self.w = w
 
     def has(self, name):
-        return name in ("harvest_prompt", "not_ready")
+        return name in ("harvest_prompt", "not_ready")   # знімків букв компаса нема — вирівнювання за градусами
 
     def find(self, name):
         w = self.w
-        if not w.at.startswith("Стіл") or w.at in w.miss:
+        if w.at == "storage" or w.at in w.miss:
             return False
         if name == "harvest_prompt":
             return w.ready(w.at)
@@ -76,15 +77,16 @@ class SimEngine(engine.Engine):
     def key_up(self, k):
         pass
 
-    def mouse_dx(self, dx):
-        pass
+    # камера: справжні align_step / align_deg двигуна, компас — імітація
+    def compass_deg(self):
+        return self.w.heading
 
-    def align_step(self, s):
-        self.w.t += 1
+    def mouse_dx(self, dx):
+        self.w.heading = (self.w.heading + dx / (self.cfg["settings"]["px_per_90deg"] / 90.0)) % 360
 
     def tap(self, k):
         w = self.w
-        if w.at.startswith("Стіл") and k == "e" and w.at not in w.miss:
+        if w.at != "storage" and k == "e" and w.at not in w.miss:
             w.presses[w.at] = w.presses.get(w.at, 0) + 1
             if w.sticky.get(w.at):
                 w.sticky[w.at] -= 1
@@ -250,6 +252,26 @@ def test_recorder_keys_any_layout():
     assert rec._name(KeyCode(char="ф", vk=0x41)) == "a"
     assert rec._name(KeyCode(char="d", vk=0x44)) == "d"
     assert rec._name(Key.shift_l) == "shift" and rec._name(KeyCode(char="q", vk=0x51)) is None
+
+
+def test_route_with_degree_steps_runs():
+    """Маршрут із кроками компаса числами (як RustVale21): без помилок, камера стає на потрібні градуси."""
+    w = World()
+    rf, e = make(w)
+    route = [{"type": "align", "deg": 194}, {"type": "move", "key": "w", "hold": 0.5},
+             {"type": "align", "deg": 101}, {"type": "harvest", "name": "Стіл 1"},
+             {"type": "align", "heading": "NE"}, {"type": "harvest", "name": "Стіл 2"},
+             {"type": "align", "deg": 16}, {"type": "deposit"}]
+    rf.cfg["routes"]["S"][:] = route
+    st = stats()
+    assert rf.begin()
+    rf.run_pass(st)
+    assert st["harvested"] == 2 and len(w.deposits) == 1
+    assert abs(engine.smartvision_angle(w.heading, 16)) <= 2 if hasattr(engine, "smartvision_angle") else \
+        abs((w.heading - 16 + 180) % 360 - 180) <= 2
+    st2 = stats()
+    e.run_steps(route, st2)          # режим «Маршрут» теж
+    assert not any("Error" in m for m in e.logs)
 
 
 if __name__ == "__main__":
