@@ -1,0 +1,14 @@
+# збірка
+build/
+dist/
+release/
+__pycache__/
+*.pyc
+*.spec
+# особисті файли (свій записаний маршрут, налаштування, статистика)
+Grow Room ROute.json
+config.json
+stats.json
+logs/
+debug/
+backups/

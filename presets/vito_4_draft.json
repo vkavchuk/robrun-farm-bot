@@ -1,0 +1,614 @@
+{
+ "format": "robrun-preset",
+ "id": "vito_4_draft",
+ "name": "4 столи",
+ "tables": 4,
+ "author": "Vito",
+ "created": "2026-12-26",
+ "draft": true,
+ "note": "Чернетка з маршруту на 6 столів: проходить увесь шлях, збирає столи 1–4.",
+ "routes": {
+  "N": [
+   {
+    "type": "move",
+    "key": "s",
+    "hold": 0.14
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.51
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.4
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.4
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 1"
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.66
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 2"
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.48
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 3"
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.22
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 4"
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.45
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.44
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.68
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 1.2
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.07
+   },
+   {
+    "type": "move",
+    "key": "d",
+    "hold": 0.63
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.6
+   },
+   {
+    "type": "deposit"
+   },
+   {
+    "type": "move",
+    "key": "shift",
+    "hold": 0.62
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   }
+  ],
+  "E": [
+   {
+    "type": "move",
+    "key": "s",
+    "hold": 0.14
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.51
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.4
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.4
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 1"
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.66
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 2"
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.48
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 3"
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.22
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 4"
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.45
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.44
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.68
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 1.2
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.07
+   },
+   {
+    "type": "move",
+    "key": "d",
+    "hold": 0.63
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.6
+   },
+   {
+    "type": "deposit"
+   },
+   {
+    "type": "move",
+    "key": "shift",
+    "hold": 0.62
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   }
+  ],
+  "S": [
+   {
+    "type": "move",
+    "key": "s",
+    "hold": 0.14
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.51
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.4
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.4
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 1"
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.66
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 2"
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.48
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 3"
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.22
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 4"
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.45
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.44
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.68
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 1.2
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.07
+   },
+   {
+    "type": "move",
+    "key": "d",
+    "hold": 0.63
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.6
+   },
+   {
+    "type": "deposit"
+   },
+   {
+    "type": "move",
+    "key": "shift",
+    "hold": 0.62
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   }
+  ],
+  "W": [
+   {
+    "type": "move",
+    "key": "s",
+    "hold": 0.14
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.51
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.4
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.4
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 1"
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.66
+   },
+   {
+    "type": "align",
+    "heading": "N"
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 2"
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.48
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 3"
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.22
+   },
+   {
+    "type": "harvest",
+    "name": "Стіл 4"
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.45
+   },
+   {
+    "type": "align",
+    "heading": "S"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.75
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.44
+   },
+   {
+    "type": "move",
+    "key": "a",
+    "hold": 0.68
+   },
+   {
+    "type": "align",
+    "heading": "W"
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 1.2
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.07
+   },
+   {
+    "type": "move",
+    "key": "d",
+    "hold": 0.63
+   },
+   {
+    "type": "move",
+    "key": "w",
+    "hold": 0.6
+   },
+   {
+    "type": "deposit"
+   },
+   {
+    "type": "move",
+    "key": "shift",
+    "hold": 0.62
+   },
+   {
+    "type": "align",
+    "heading": "E"
+   }
+  ]
+ },
+ "name_en": "4 tables",
+ "note_en": "Draft from the 6-table route: walks the full path, harvests tables 1–4."
+}
