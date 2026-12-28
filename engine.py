@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.6.1"
+APP_VERSION = "3.6.2"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -348,6 +348,9 @@ def step_text(s):
         return tr("step.deposit")
     if t == "wait":
         return tr("step.wait", s=s.get("sec"))
+    if t == "door":
+        return tr("step.door_" + ("close" if s.get("action") == "close" else "open"),
+                  k=str(s.get("key", "e")).upper())
     if t == "press":
         return tr("step.press", k=s.get("key", "").upper()) + (f" ×{s['times']}" if s.get("times", 1) > 1 else "")
     if t == "stash_bags":
@@ -671,6 +674,10 @@ class Engine:
                 self.sleep(s.get("after", 0.4))
             elif t == "wait":
                 self.sleep(s["sec"])
+            elif t == "door":
+                # двері: стати, E (відкрити або закрити), почекати, поки анімація дверей пройде
+                self.tap(s.get("key", "e"))
+                self.sleep(float(s.get("wait", 1.0)))
             elif t == "harvest":
                 stats["table_i"] = stats.get("table_i", 0) + 1
                 self.emit("progress", stats["table_i"], stats.get("table_n", 0))
@@ -1355,6 +1362,10 @@ class Recorder:
             self._add({"type": "harvest", "name": tr("table_n", n=self.n)})
         elif key == pk.Key.f9:
             self._add({"type": "deposit"})
+        elif key == pk.Key.f3:   # двері: відкрити (у грі натисни E сам)
+            self._add({"type": "door", "action": "open", "key": "e", "wait": 1.0})
+        elif key == pk.Key.f4:   # двері: закрити
+            self._add({"type": "door", "action": "close", "key": "e", "wait": 1.0})
         elif key == pk.Key.f5:
             self.ev.put(("rec_align",))  # GUI подивиться на компас і додасть крок
         elif key == pk.Key.f7:  # клітинка з мішком у сейфі: навести + G

@@ -320,7 +320,7 @@ class StatusDelegate(QStyledItemDelegate):
 STEP_ICON = {"move": ("walk", "muted"), "turn": ("rotate", "blue"), "align": ("compass", "blue"),
              "harvest": ("leaf", "accent"), "deposit": ("lock", "gold"), "wait": ("timer", "dim"),
              "press": ("keyboard", "muted"), "hover_key": ("mouse", "muted"), "click": ("mouse", "muted"),
-             "stash_bags": ("bag", "gold"), "log": ("info", "dim")}
+             "stash_bags": ("bag", "gold"), "log": ("info", "dim"), "door": ("door_open", "purple")}
 MOVE_KEYS = ["w", "a", "s", "d", "shift", "space"]
 
 
@@ -334,6 +334,8 @@ def step_param(s):
         return table_name(s.get("name"))
     if t == "press":
         return str(s.get("key", "")).upper()
+    if t == "door":
+        return f"{tr('door.' + ('close' if s.get('action') == 'close' else 'open'))}  ·  {str(s.get('key', 'e')).upper()}"
     if t == "hover_key":
         return f"{s.get('x', '?')}, {s.get('y', '?')}  ·  {str(s.get('key', 'g')).upper()}"
     return ""
@@ -347,6 +349,8 @@ def step_value(s):
         return f"{float(s.get('deg', 0)):+.0f}°" if "deg" in s else f"{s.get('dx', 0):+} px"
     if t == "wait":
         return f"{num(s.get('sec', 0))} {tr('u.s')}"
+    if t == "door":
+        return f"{num(s.get('wait', 1.0))} {tr('u.s')}"
     if t == "press" and s.get("times", 1) > 1:
         return f"× {s['times']}"
     return ""
@@ -382,9 +386,9 @@ class StepsModel(QAbstractTableModel):
         s = self.route[row]
         t = s.get("type")
         if col == 2:
-            return (t == "move" and "keys" not in s) or t in ("align", "harvest", "press")
+            return (t == "move" and "keys" not in s) or t in ("align", "harvest", "press", "door")
         if col == 3:
-            return t in ("move", "wait") or (t == "turn" and "deg" in s)
+            return t in ("move", "wait", "door") or (t == "turn" and "deg" in s)
         return False
 
     def flags(self, idx):
@@ -408,7 +412,7 @@ class StepsModel(QAbstractTableModel):
                 return step_param(s)
             if col == 3:
                 if role == Qt.EditRole:
-                    return float(s.get({"move": "hold", "wait": "sec", "turn": "deg"}.get(t, "x"), 0) or 0)
+                    return float(s.get({"move": "hold", "wait": "sec", "turn": "deg", "door": "wait"}.get(t, "x"), 0) or 0)
                 return step_value(s)
         if role == Qt.DecorationRole and col == 1:
             ic, c = STEP_ICON.get(t, ("info", "dim"))
@@ -457,12 +461,17 @@ class StepsModel(QAbstractTableModel):
                     if not v:
                         return False
                     s["key"] = v.lower()
+                elif t == "door":
+                    low = v.lower()
+                    s["action"] = "close" if low.startswith(("close", "закр")) else "open"
             elif idx.column() == 3:
                 v = float(value)
                 if t == "move":
                     s["hold"] = round(max(0.01, v), 2)
                 elif t == "wait":
                     s["sec"] = round(max(0.0, v), 2)
+                elif t == "door":
+                    s["wait"] = round(max(0.0, v), 2)
                 elif t == "turn":
                     s["deg"] = v
         except (TypeError, ValueError):
@@ -489,6 +498,11 @@ class StepDelegate(QStyledItemDelegate):
             cb.lineEdit().setPlaceholderText("N / 300")
             cb.activated.connect(lambda _=0, cb=cb: (self.commitData.emit(cb), self.closeEditor.emit(cb)))
             return cb
+        if idx.column() == 2 and t == "door":
+            cb = QComboBox(parent)
+            cb.addItems([str(tr("door.open")), str(tr("door.close"))])
+            cb.activated.connect(lambda _=0, cb=cb: (self.commitData.emit(cb), self.closeEditor.emit(cb)))
+            return cb
         if idx.column() == 2 and t == "move":
             cb = QComboBox(parent)
             cb.addItems([k.upper() for k in MOVE_KEYS])
@@ -501,7 +515,7 @@ class StepDelegate(QStyledItemDelegate):
                 sp.setSingleStep(0.05)
                 sp.setDecimals(2)
                 sp.setSuffix(" " + tr("u.s"))
-            elif t == "wait":
+            elif t in ("wait", "door"):
                 sp.setRange(0, 3600)
                 sp.setSingleStep(0.5)
                 sp.setDecimals(1)
@@ -517,7 +531,12 @@ class StepDelegate(QStyledItemDelegate):
     def setEditorData(self, ed, idx):
         v = idx.data(Qt.EditRole)
         if isinstance(ed, QComboBox):
-            ed.setCurrentText(str(v).split(" ")[0].upper())
+            first = str(v).split(" ")[0]
+            i = next((k for k in range(ed.count()) if ed.itemText(k).casefold() == first.casefold()), -1)
+            if i >= 0:
+                ed.setCurrentIndex(i)
+            else:
+                ed.setCurrentText(first.upper())
             if ed.isEditable():
                 QTimer.singleShot(0, ed.lineEdit().selectAll)
             else:
@@ -930,8 +949,8 @@ class Main(QMainWindow):
                                   self.cfg.get("mode", "route"))
         self.seg_mode.changed.connect(self.set_mode)
         self.route_row = QWidget()
-        rr = hbox(lab(tr("lib.short"), "muted"), self.cb_preset, 10, lab(tr("home.side"), "muted"),
-                  self.seg_side_home, self.lbl_side_home, "stretch", spacing=10)
+        self.seg_side_home.setVisible(False)
+        rr = hbox(lab(tr("lib.short"), "muted"), self.cb_preset, 10, self.lbl_side_home, "stretch", spacing=10)
         rr.setContentsMargins(0, 0, 0, 0)
         self.route_row.setLayout(rr)
         self.smart_row = lab(tr("mode.smart.h2", n=6), "dim", wrap=True)
@@ -1521,18 +1540,12 @@ class Main(QMainWindow):
         top.add(hbox(head, "stretch",
                      button(tr("rt.new"), "add", "soft", self.new_route, tip=tr("rt.new.tip")),
                      button(tr("lib.save"), "save", "ghost", self.save_preset, tip=tr("lib.save.tip")),
+                     button("", "mirror", "ghost", self.mirror_side, tip=tr("side.mirror.tip")),
                      self.btn_rec, spacing=8))
-        top.add(hline())
-        left = vbox(lab(tr("side.title"), "h3"), lab(tr("side.info"), "dim"), 4,
-                    hbox(self.seg_side, self.lbl_sides, "stretch", spacing=14), spacing=2)
-        right = hbox(button(tr("side.gen"), "copy", "soft", self.generate_sides, tip=tr("side.gen.tip")),
-                     button(tr("side.mirror"), "mirror", "soft", self.mirror_side, tip=tr("side.mirror.tip")),
-                     spacing=8)
-        top.add(hbox(left, "stretch", right, spacing=16))
         keys = QHBoxLayout()
         keys.setSpacing(6)
-        for k, t in (("W A S D", "k.walk"), ("F5", "k.f5"), ("F8", "k.f8"), ("F9", "k.f9"), ("F7", "k.f7"),
-                     ("F12", "k.f12")):
+        for k, t in (("W A S D", "k.walk"), ("F5", "k.f5"), ("F8", "k.f8"), ("F9", "k.f9"), ("F3", "k.f3"),
+                     ("F4", "k.f4"), ("F7", "k.f7"), ("F12", "k.f12")):
             keys.addWidget(lab(k, "kbd"))
             keys.addWidget(lab(tr(t), "dim"))
             keys.addSpacing(10)
@@ -1551,9 +1564,13 @@ class Main(QMainWindow):
                 (tr("a.move"), "walk", lambda: {"type": "move", "key": "w", "hold": 0.5}),
                 (tr("a.compass"), "compass", lambda: {"type": "align", "heading": self.cfg["route_side"]}),
                 (tr("a.turn"), "rotate", lambda: {"type": "turn", "deg": 90}),
-                (tr("a.wait"), "timer", lambda: {"type": "wait", "sec": 1}))
+                (tr("a.wait"), "timer", lambda: {"type": "wait", "sec": 1}),
+                (tr("a.door_open"), "door_open", lambda: {"type": "door", "action": "open", "key": "e", "wait": 1.0}),
+                (tr("a.door_close"), "door_close", lambda: {"type": "door", "action": "close", "key": "e",
+                                                           "wait": 1.0}))
         for text, ic, mk in adds:
-            ic_col = {"leaf": P["accent"], "lock": P["gold"], "compass": P["blue"], "rotate": P["blue"]}.get(ic)
+            ic_col = {"leaf": P["accent"], "lock": P["gold"], "compass": P["blue"], "rotate": P["blue"],
+                      "door_open": P["purple"], "door_close": P["purple"]}.get(ic)
             b = button(text, ic, "tool", lambda _=False, mk=mk: self.add_step(mk()), icon_color=ic_col,
                        tip=tr("a.add_tip"))
             tb.addWidget(b)
@@ -1646,6 +1663,8 @@ class Main(QMainWindow):
                 t += 1.0
             elif s["type"] == "wait":
                 t += s.get("sec", 0)
+            elif s["type"] == "door":
+                t += s.get("wait", 1.0) + 0.1
         return t
 
     def sel_rows(self):
@@ -1739,17 +1758,10 @@ class Main(QMainWindow):
 
     # --- сторони
     def refresh_sides(self):
-        side = self.cfg["route_side"]
-        parts = []
-        for h in SIDES:
-            t = sum(1 for s in self.cfg["routes"][h] if s.get("type") == "harvest")
-            parts.append(tr("side.line", h=h, t=plural(t, "n.tables")) if self.cfg["routes"][h] else tr("side.line_empty", h=h))
-        self.lbl_sides.setText("   ·   ".join(parts))
-        self.seg_side.set(side)
-        self.seg_side_home.set(side)
-        self.lbl_side_home.setText(tr("side.line", h=side, t=plural(self.count_tables(), "n.tables")) if self.cfg["route"] else
-                                   tr("side.line_empty", h=side))
-        self.side_route.setText(side)
+        n = self.count_tables()
+        self.lbl_side_home.setText(plural(n, "n.tables") if self.cfg["route"] else tr("rt.empty_short"))
+        self.side_route.setText(str(n))
+        self.side_route.setToolTip(tr("rt.tables_tip"))
         self.refresh_storages()
         self.refresh_library()
 
@@ -1807,7 +1819,7 @@ class Main(QMainWindow):
         info = self.cfg.get("preset") or {}
         p = presets.find(info["id"]) if info.get("id") else None
         self.rt_name.setText(self.pname(p) if p else (tr("lib.own") if self.cfg["route"] else tr("lib.pick")))
-        meta = [tr("side.line", h=self.cfg["route_side"], t=plural(self.count_tables(), "n.tables"))]
+        meta = [plural(self.count_tables(), "n.tables")]
         if p and not p.get("_builtin"):
             meta.append(tr("rt.autosave"))
         elif p:
@@ -2585,7 +2597,7 @@ class Main(QMainWindow):
         self.smart_row.setVisible(smart_on)
         self.seg_mode.set(self.cfg.get("mode", "route"))
         if hasattr(self, "side_route"):
-            self.side_route.setText(self.cfg["route_side"])
+            self.side_route.setText(str(self.count_tables()))
 
     def reset_smart(self):
         if not self.confirm(tr("rf.reset.t"), tr("rf.reset.q")):

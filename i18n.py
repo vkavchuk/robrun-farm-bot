@@ -1181,3 +1181,17 @@ T.update({
                     "The current route has no name. Save it with “Save as…”."),
     "lib.st_empty": ("Обери маршрут зі списку або створи новий.", "Pick a route from the list or create a new one."),
 })
+
+T.update({
+    "a.door_open": ("Відкрити двері", "Open door"),
+    "a.door_close": ("Закрити двері", "Close door"),
+    "type.door": ("Двері", "Door"),
+    "door.open": ("Відкрити", "Open"),
+    "door.close": ("Закрити", "Close"),
+    "step.door_open": ("Двері: відкрити ({k})", "Door: open ({k})"),
+    "step.door_close": ("Двері: закрити ({k})", "Door: close ({k})"),
+    "k.f3": ("двері відкрити", "door open"),
+    "k.f4": ("двері закрити", "door close"),
+    "rt.empty_short": ("маршрут порожній", "route is empty"),
+    "rt.tables_tip": ("Скільки столів в активному маршруті", "Tables in the active route"),
+})

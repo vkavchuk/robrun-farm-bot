@@ -85,7 +85,7 @@ GLYPH = {"home": 0xE80F, "route": 0xE707, "chart": 0xE9D2, "settings": 0xE713, "
          "grid": 0xF0E2, "map": 0xE826, "target": 0xE9D9, "clock": 0xE823, "trophy": 0xE734, "flag": 0xE7C1,
          "close": 0xE711, "duplicate": 0xE8C8, "wait": 0xE916, "error": 0xE783, "hourglass": 0xEC92,
          "eye": 0xE890, "refresh": 0xE72C, "spark": 0xE945,
-         "download": 0xE896}
+         "download": 0xE896, "door_open": 0xE785, "door_close": 0xE72E}
 
 
 _icon_cache = {}
