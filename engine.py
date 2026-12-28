@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.4.0"
+APP_VERSION = "3.3.3"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -114,9 +114,6 @@ DEFAULT_CONFIG = {
     # режим роботи: "route" — за записаним маршрутом, "smart" — сам шукає дозрілі столи
     "mode": "route",
     "smart": {"table_count": 6, "watch_min": 4, "save_frames": True},
-    # режим «План кімнати»: схема (None — стандартна Grow Room), де старт (C — біля сховища, S — біля сходів),
-    # секунд ходьби на клітину схеми, скільки столів влазить у рюкзак (0 — усі), компас «вгору на схемі»
-    "layout": {"plan": None, "start": "C", "sec_per_cell": 0.06, "per_trip": 0, "top": None, "chunk_sec": 0.7},
     "ui": {"lang": "uk", "theme": "light"},
     "update": {"auto": True, "skip": ""},
 }
@@ -1054,43 +1051,8 @@ class Engine:
             self.log(tr("e.no_count", e=repr(e)))
         s = self.cfg["settings"]
         smart_mode = self.cfg.get("mode") == "smart"
-        layout_mode = self.cfg.get("mode") == "layout"
         farm = None
-        runner = None
-        if layout_mode:
-            import layout as lay
-            import smart as smart_mod
-            lc = self.cfg["layout"]
-            plan = lay.Plan(lc.get("plan") or lay.DEFAULT_PLAN)
-            if lc.get("top") is not None:
-                plan.top = float(lc["top"])
-            eyes = smart_mod.Eyes(self.vision, getattr(self.scanner, "ocr", None),
-                                  os.path.join(DATA, "debug", "smart") if self.cfg["smart"].get("save_frames") else None)
-            body = lay.GameBody(self, smart_mod.SmartFarm(self, eyes, self.cfg, data_dir=DATA), plan, self.cfg)
-            state_path = os.path.join(DATA, "layout_state.json")
-            jpath = os.path.join(DATA, "logs", "route_" + time.strftime("%Y-%m-%d") + ".log")
-            os.makedirs(os.path.dirname(jpath), exist_ok=True)
-
-            def journal(line, rec):
-                with open(jpath, "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-                st_, tg = rec["state"], rec["target"]
-                if st_ == "PLAN" and tg and rec["confirm"] and "cells" in rec["confirm"]:
-                    self.emit("step", tr("lay.go", t=table_name(tg) if tg != plan.storage else tr("lay.storage")))
-                elif st_ == "CHECK_TARGET" and rec["reason"]:
-                    self.log(tr("lay.no_target", t=table_name(tg) if tg != plan.storage else tr("lay.storage")))
-                elif st_ == "LOCALIZE" and rec["confirm"] == "relocalized":
-                    self.log(tr("lay.reloc"))
-                elif st_ == "PAUSE":
-                    self.log(tr("lay.pause", r=tr("lay.r." + rec["reason"])))
-
-            runner = lay.Runner(plan, body, state=load_json(state_path, {}),
-                                save=lambda s: save_json(state_path, s), log=journal,
-                                per_trip=lc.get("per_trip", 0),
-                                lap_ttl=s.get("grow_wait_min", 60) * 60 * 0.9)
-            n_tables = len(plan.tables)
-            self.log(tr("lay.started", n=n_tables, c=plan.summary(lc.get("start"))["cells"]))
-        elif smart_mode:
+        if smart_mode:
             import smart as smart_mod
             eyes = smart_mod.Eyes(self.vision, getattr(self.scanner, "ocr", None),
                                   os.path.join(DATA, "debug", "smart") if self.cfg["smart"].get("save_frames") else None)
@@ -1117,14 +1079,9 @@ class Engine:
                 self.emit("cycle_start", cycle)
                 self.emit("next", None)
                 stopped = False
-                paused = None
                 try:
                     self.need_focus = True
-                    if runner:
-                        res = runner.run_lap(stats, start=self.cfg["layout"].get("start", "C") if cycle == 1 else "C")
-                        if res["status"] == "paused":
-                            paused = res["reason"]
-                    elif farm:
+                    if farm:
                         farm.cycle(stats, self.deposit)
                     else:
                         self.run_steps(self.cfg["route"], stats)
@@ -1145,19 +1102,13 @@ class Engine:
                     n_tables = int(self.cfg["smart"].get("table_count", n_tables) or n_tables)
                 rec = {k: v for k, v in stats.items() if k not in ("table_i", "table_n", "surveyed")}
                 rec.update(start=t0, end=time.time(), n_tables=n_tables,
-                           side=None if (farm or runner) else self.cfg.get("route_side"),
-                           mode="smart" if farm else "layout" if runner else "route")
+                           side=None if farm else self.cfg.get("route_side"), mode="smart" if farm else "route")
                 if stopped:
                     # зупинили посеред заходу — зберегти те, що вже встигли зібрати і скласти
                     if stats["harvested"] or stats["deposits"]:
                         rec["stopped"] = True
                         self.emit("cycle_done", rec)
                     raise Stopped
-                if paused:
-                    if stats["harvested"] or stats["deposits"]:
-                        self.emit("cycle_done", rec)
-                    self.log(tr("lay.stopped"))
-                    break
                 self.emit("cycle_done", rec)
                 self.log(tr("e.cycle_done", n=cycle, h=stats["harvested"], t=n_tables, r=stats["not_ready"],
                             m=stats["missed"]) + (tr("e.cycle_money", m=money(stats["money"]))
