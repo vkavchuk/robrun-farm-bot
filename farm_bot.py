@@ -618,6 +618,7 @@ class Main(QMainWindow):
         self.side_filter = ui.get("side_filter", "all")
         self.tsort = ui.get("tsort", "route")
         self._fade = None
+        self.upd_info, self.upd_busy = None, False   # до build(): сторінка налаштувань показує стан оновлень
         self._pending_log = None
         self._stats_dirty = set()
         self._prune_logs()
@@ -655,7 +656,6 @@ class Main(QMainWindow):
         self.clock = QTimer(self, interval=1000)
         self.clock.timeout.connect(self.tick)
         self.clock.start()
-        self.upd_info, self.upd_busy = None, False
         if self.cfg["update"].get("auto", True) and self.upd_repo():
             QTimer.singleShot(4000, lambda: self.check_updates(auto=True))
 
@@ -3075,6 +3075,21 @@ def selftest(path):
         out.append(f"qt_ok={ok} platform={QGuiApplication.platformName()} fonts={th.UI}|{th.NUM}|{th.ICONS}")
     except Exception as e:
         out.append(f"qt_fail={e!r}")
+    try:
+        # справжнє вікно програми (невидиме): усі сторінки будуються без помилок
+        Main.style_titlebar = lambda self, w=None: None
+        m = Main()
+        m.setAttribute(Qt.WA_DontShowOnScreen, True)
+        m.show()
+        for pg in PAGES:
+            m.show_page(pg)
+            app.processEvents()
+        out.append(f"main_ok=True pages={len(PAGES)} upd={m.upd_text()!r}")
+        m.timer.stop()
+        m.hide()
+    except Exception as e:
+        import traceback
+        out.append(f"main_fail={e!r} {traceback.format_exc()[-600:]!r}")
     out.append(f"ico={app_icon_path()} data={DATA} res={RES} frozen={getattr(sys, 'frozen', False)}")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out))
