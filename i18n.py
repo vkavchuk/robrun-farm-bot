@@ -1216,3 +1216,12 @@ T.update({
 T.update({"chip.fail": ("не зібрано", "not harvested")})
 
 T.update({"e.icon": ("      іконка {n}: годинник (збіг {sc}, зеленого {g}%)", "      icon {n}: clock (match {sc}, green {g}%)")})
+
+T.update({
+    "e.no_menu2": ("    {n}: меню столу не видно — пропускаю (камеру не кручу, щоб не збити маршрут)",
+                   "    {n}: table menu not visible — skipping (camera not turned, to keep the route)"),
+    "e.menu_px": ("      меню {n}: Harvest сірий (яскравих {a} / потрібно ≈{b})", "      menu {n}: Harvest grey (bright {a} / need ≈{b})"),
+    "e.heading_fix": ("      курс {a}° → повертаю на {b}°, як було до стола", "      heading {a}° → back to {b}° as before the table"),
+    "e.repair": ("    у меню сховища першим стоїть Repair — сховище зламане, полагодь його (E відкриє ремонт, а не сховище)",
+                 "    the storage menu shows Repair first — the storage is broken, repair it (E would start repair, not open)"),
+})

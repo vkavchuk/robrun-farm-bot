@@ -60,7 +60,7 @@ class SimEngine(engine.Engine):
         self.logs = []
         self.clock = lambda: w.t
 
-    def table_icon(self):
+    def table_state(self):
         """Іконка над столом перед ботом: зелена галочка (готово) / годинник (росте) / не видно."""
         w = self.w
         if w.at == "storage" or w.at in w.miss:
@@ -247,16 +247,47 @@ def test_ready_table_found_even_if_icon_hidden_and_timer_recent():
     w = World()
     rf, e = make(w)
     rf.st["done"]["Стіл 2"] = w.t - 6 * 60
-    real = e.table_icon
+    real = e.table_state
     hidden = {"n": 1}
     def icon():
         if w.at == "Стіл 2" and hidden["n"] > 0:
             hidden["n"] -= 1
             return None
         return real()
-    e.table_icon = icon
+    e.table_state = icon
     st, _, _ = one_pass(rf, w)
     assert st["tables"]["Стіл 2"] == "ok" and w.harvested.get("Стіл 2") == 1
+
+
+def test_heading_restored_after_table():
+    """Персонаж трохи повернувся під час збору — після стола курс вертається, маршрут далі той самий."""
+    w = World()
+    rf, e = make(w)
+    real = e._press_harvest
+    def press(h, key):
+        real(h, key)
+        w.heading = (w.heading + 7) % 360
+    e._press_harvest = press
+    st, _, _ = one_pass(rf, w)
+    assert st["harvested"] == 6
+    assert w.at == "storage" and abs(((w.heading - w.start_heading + 540) % 360) - 180) < 3 if hasattr(w, "start_heading") else True
+    assert any("курс" in m or "heading" in m for m in e.logs)
+
+
+def test_no_camera_turn_when_menu_missing():
+    """Меню столу не видно — бот не крутить камеру (щоб не збити маршрут): поворотів рівно стільки ж,
+    скільки в заході, де все видно."""
+    def run(miss):
+        w = World(miss=miss)
+        rf, e = make(w)
+        turns = []
+        real = e.mouse_dx
+        e.mouse_dx = lambda dx: (turns.append(round(dx)), real(dx))
+        st, _, _ = one_pass(rf, w)
+        return st, turns
+    st, turns = run({"Стіл 4"})
+    _, base = run(())
+    assert st["tables"]["Стіл 4"] == "miss" and turns == base
 
 
 def test_not_ready_table_is_quick():

@@ -312,6 +312,58 @@ def parse_menu(words, extra=()):
     return kind, ("HARVEST" in text), title
 
 
+def _white_px(bgr):
+    """Скільки «білих» пікселів тексту (яскраві і без кольору — рамка вибору лаймова, її не рахуємо)."""
+    import cv2
+    if bgr is None or bgr.size == 0:
+        return 0
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    return int(((hsv[..., 2] > 200) & (hsv[..., 1] < 70)).sum())
+
+
+def harvest_state(crop, words):
+    """Меню столу біля прицілу: 'ready' (пункт Harvest яскравий), 'growing' (Harvest сірий — ще росте),
+    'other' (меню, але не стола), None (меню не видно). crop — картинка, з якої взяті words."""
+    text = " ".join(w[0] for w in words).upper()
+    if not words:
+        return None, {}
+    if not ("GROW" in text or "TABLE" in text or "HARVEST" in text):
+        return "other", {"text": text}
+    def find(name):
+        for w in words:
+            if w[0].strip().upper().startswith(name):
+                return w
+        return None
+    hv, op, mo = find("HARVEST"), find("OPEN"), find("MODIF")
+    info = {"text": text}
+    # рядок Harvest: або знайдене слово, або рядок над «Open» (OCR іноді не читає пункт у рамці вибору)
+    if op is not None:
+        lh = (mo[2] - op[2]) if mo is not None and mo[2] > op[2] else op[4] * 1.9
+        ref = op
+    elif mo is not None:
+        lh, ref = mo[4] * 1.9, mo
+    else:
+        ref, lh = None, 0
+    if hv is not None:
+        x, y, w, h = hv[1], hv[2], hv[3], hv[4]
+    elif ref is not None:
+        x, y, w, h = ref[1], ref[2] - lh, max(ref[3], ref[4] * 4.5), ref[4]
+    else:
+        return None, info
+    H, W = crop.shape[:2]
+    def box(x, y, w, h):
+        return crop[max(0, int(y)):min(H, int(y + h) + 1), max(0, int(x)):min(W, int(x + w) + 1)]
+    hpx = _white_px(box(x, y, w, h))
+    if ref is not None:
+        rpx = _white_px(box(ref[1], ref[2], ref[3], ref[4])) / max(1.0, ref[3]) * max(1.0, w)
+    else:
+        rpx = h * w * 0.18
+    info.update(harvest_px=hpx, ref_px=round(rpx, 1))
+    if rpx <= 0:
+        return None, info
+    return ("ready" if hpx >= rpx * 0.45 else "growing"), info
+
+
 def storage_label(title):
     """Як показувати сховище людям: 'сейф' / 'шафа' / заголовок як є."""
     t = (title or "").upper()

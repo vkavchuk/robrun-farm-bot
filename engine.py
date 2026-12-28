@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.6.4"
+APP_VERSION = "3.6.5"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -868,35 +868,69 @@ class Engine:
             time.sleep(0.01)
         self.sleep(0.2)
 
-    def table_icon(self):
-        """Іконка столу перед нами (найближча до прицілу): 'ready' | 'growing' | None (не видно)."""
-        if not (self.vision and self.vision.has("harvest_prompt")):
-            return "ready"   # знімка нема — по-старому: просто тиснемо E
-        icons = self.vision.table_icons()
+    def table_state(self):
+        """Стіл перед прицілом: 'ready' | 'growing' | None (меню столу не видно).
+        Головна ознака — меню біля прицілу «GROW TABLE»: пункт Harvest яскравий — готово, сірий — росте.
+        Без розпізнавання тексту — за іконкою над столом (менш надійно)."""
         self.icon_info = None
+        if not (self.vision and self.vision.enabled):
+            return "ready"   # бачити нічого не можемо — по-старому: просто тиснемо E
+        ocr = getattr(self.scanner, "ocr", None)
+        if ocr is not None and getattr(ocr, "ok", False):
+            import smartvision as sv
+            img = self.vision.grab_bgr(None)[0]
+            x0, y0, x1, y1 = sv.frac_box(img.shape, sv.MENU_REGION)
+            crop = img[y0:y1, x0:x1]
+            st, info = sv.harvest_state(crop, ocr.words(crop))
+            self.icon_info = dict(info, src="menu")
+            return st if st in ("ready", "growing") else None
+        if not self.vision.has("harvest_prompt"):
+            return "ready"
+        icons = self.vision.table_icons()
         if not icons:
             return None
         m = self.vision.sct.monitors[1]
         cx, cy = m["left"] + m["width"] / 2, m["top"] + m["height"] / 2
         near = min(icons, key=lambda i: (i["x"] - cx) ** 2 + (i["y"] - cy) ** 2 * 0.5)
-        self.icon_info = near
+        self.icon_info = dict(near, src="icon")
         if abs(near["x"] - cx) > m["width"] * float(self.cfg["harvest"].get("icon_max_dx", 0.3)):
             return None
         return "ready" if near["ready"] else "growing"
 
-    def _look_table(self):
-        """Два погляди поспіль, щоб один «смазаний» кадр не вирішував: готово / росте / не видно."""
-        a = self.table_icon()
-        if a is None:
+    def _look_table(self, tries=3):
+        """Подивитись на стіл: меню з'являється не миттєво після зупинки — кілька коротких спроб."""
+        for k in range(tries):
+            st = self.table_state()
+            if st is not None:
+                return st
+            if k < tries - 1:
+                self.sleep(0.25)
+        return None
+
+    def _heading(self):
+        try:
+            return self.compass_deg()
+        except Exception:
             return None
-        self.sleep(0.15)
-        b = self.table_icon()
-        return a if a == b else (b or a)
+
+    def _keep_heading(self, h0):
+        """Після столу камера має дивитись туди ж, куди й до нього — щоб маршрут ішов однаково щоразу."""
+        if h0 is None:
+            return
+        h = self._heading()
+        if h is None:
+            return
+        d = (h - h0 + 540) % 360 - 180
+        if abs(d) > float(self.cfg["harvest"].get("heading_tol", 2.0)):
+            self.log(tr("e.heading_fix", a=f"{h:.0f}", b=f"{h0:.0f}"))
+            self.align_deg(h0, tol=1.5)
 
     def _icon_note(self, name):
         """Для журналу: що саме бот побачив на іконці (щоб розібратись, якщо він помилився)."""
-        i = getattr(self, "icon_info", None)
-        if i:
+        i = getattr(self, "icon_info", None) or {}
+        if i.get("src") == "menu":
+            self.log(tr("e.menu_px", n=table_name(name), a=i.get("harvest_px", "?"), b=i.get("ref_px", "?")))
+        elif i.get("src") == "icon":
             self.log(tr("e.icon", n=table_name(name), sc=f"{i['score']:.2f}", g=f"{i['lime'] * 100:.1f}"))
         self._debug_shot("table_growing")
 
@@ -912,77 +946,72 @@ class Engine:
             self.sleep(h.get("duration", 5.5))
 
     def harvest(self, s, stats):
-        """Біля столу: подивитись на його іконку (готово / росте); готово — E і перевірити, що зібрано.
-        Нічого не видно — трохи довернути камеру. Не чекає даремно біля недозрілого і не пропускає готовий."""
+        """Біля столу: подивитись на меню біля прицілу. Harvest яскравий — E і перевірити, що зібрано;
+        сірий — одразу далі. Камеру не крутить і з місця не сходить, а курс після столу звіряє з компасом —
+        тож маршрут щоразу однаковий, готовий стіл чи ні."""
         h = self.cfg["harvest"]
         name = s.get("name") or tr("step.table")
         key = h.get("key", "e")
-        turned = 0
         grow = self.cfg["settings"].get("grow_wait_min", 60) * 60
         ago = self.clock() - self.last_ok.get(name, 0)
         recent = ago < grow * 0.92
+        h0 = self._heading() if h.get("keep_heading", True) else None
+        turned = 0
         state = self._look_table()
-        if state is None:
+        if state is None and h.get("seek", False):
             deg_px = self.cfg["settings"]["px_per_90deg"] / 90
-            for deg in h.get("seek_degrees", [4, -4, 8, -8, 13, -13]):
+            for deg in h.get("seek_degrees", [4, -4, 8, -8]):
                 target = int(deg * deg_px)
                 self.mouse_dx(target - turned)
                 turned = target
                 self.sleep(0.2)
-                state = self._look_table()
+                state = self._look_table(1)
                 if state is not None:
                     self.log(tr("e.seek", n=table_name(name), d=deg))
                     stats.setdefault("seek", {})[name] = deg
                     break
-            if state is None:
-                self._debug_shot("table_none")
-                self.mouse_dx(-turned)
-                self.log(tr("e.no_menu", n=table_name(name)))
-                stats["missed"] += 1
-                stats["tables"][name] = "miss"
-                self.emit("table", name, "miss")
-                return
-        if state == "growing":
+        status = None
+        if state is None:
+            self._debug_shot("table_none")
+            self.log(tr("e.no_menu2", n=table_name(name)))
+            stats["missed"] += 1
+            status = "miss"
+        elif state == "growing":
             self._icon_note(name)
-            st_ = "growing" if recent else "not_ready"
-            if st_ == "growing":
+            status = "growing" if recent else "not_ready"
+            if status == "growing":
                 self.log(tr("e.growing", n=table_name(name), m=f"{ago / 60:.0f}"))
                 stats["growing"] += 1
             else:
                 self.log(tr("e.not_ready", n=table_name(name)))
                 stats["not_ready"] += 1
-            if turned:
-                self.mouse_dx(-turned)
-                self.sleep(0.15)
-            stats["tables"][name] = st_
-            self.emit("table", name, st_)
-            return
-        # готово: E і перевірити, що іконка змінилась (галочка зникла)
-        status = "fail"
-        for attempt in range(2):
-            if attempt:
-                self.log(tr("e.harvest_again", n=table_name(name)))
-            self._press_harvest(h, key)
-            self.sleep(0.4)
-            if self._look_table() != "ready":
-                status = "ok"
-                break
-        if status == "fail":
-            self._debug_shot("table_fail")
-            self.log(tr("rf.fail", n=table_name(name)))
-            stats["not_ready"] += 1
         else:
-            for _ in range(int(h.get("pickup_presses", 0))):
-                self.sleep(h.get("pickup_gap", 0.4))
-                self.tap(h.get("pickup_key", key))
-            self.log(tr("e.harvested", n=table_name(name)))
-            stats["harvested"] += 1
-            self.last_ok[name] = self.clock()
-            stats.setdefault("tt", {})[name] = round(self.clock())
-        self.sleep(h.get("after", 0.3))
+            status = "fail"
+            for attempt in range(2):
+                if attempt:
+                    self.log(tr("e.harvest_again", n=table_name(name)))
+                self._press_harvest(h, key)
+                self.sleep(0.4)
+                if self._look_table(2) != "ready":
+                    status = "ok"
+                    break
+            if status == "fail":
+                self._debug_shot("table_fail")
+                self.log(tr("rf.fail", n=table_name(name)))
+                stats["not_ready"] += 1
+            else:
+                for _ in range(int(h.get("pickup_presses", 0))):
+                    self.sleep(h.get("pickup_gap", 0.4))
+                    self.tap(h.get("pickup_key", key))
+                self.log(tr("e.harvested", n=table_name(name)))
+                stats["harvested"] += 1
+                self.last_ok[name] = self.clock()
+                stats.setdefault("tt", {})[name] = round(time.time())
+            self.sleep(h.get("after", 0.3))
         if turned:
-            self.mouse_dx(-turned)  # повернути камеру як було, щоб маршрут не збився
+            self.mouse_dx(-turned)
             self.sleep(0.15)
+        self._keep_heading(h0)
         stats["tables"][name] = status
         self.emit("table", name, status)
 
@@ -1006,7 +1035,14 @@ class Engine:
         import smartvision as sv
         img = self.vision.grab_bgr(None)[0]
         x0, y0, x1, y1 = sv.frac_box(img.shape, sv.MENU_REGION)
-        kind = sv.parse_menu(ocr.words(img[y0:y1, x0:x1]))[0]
+        words = ocr.words(img[y0:y1, x0:x1])
+        kind = sv.parse_menu(words)[0]
+        if kind == "storage":
+            items = [w[0].strip().upper() for w in sorted(words, key=lambda w: w[2])]
+            if "REPAIR" in items and ("OPEN" not in items or items.index("REPAIR") < items.index("OPEN")):
+                if not getattr(self, "_repair_said", False):
+                    self.log(tr("e.repair"))
+                    self._repair_said = True
         return kind == "storage"
 
     def _aim_move(self, cur, new):
