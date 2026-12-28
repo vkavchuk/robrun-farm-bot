@@ -1047,3 +1047,59 @@ T.update({
     "f.tcount.h": ("Бот рахує сам під час розвідки кімнати. Помилився — виправ тут",
                    "The bot counts them itself during the room survey. Wrong? Fix it here"),
 })
+
+T.update({
+    "mode.smart.h2": ("Від шафи по рядах: {n} столів, кожен перевіряє і збирає, повторює проходи, поки не збере все",
+                      "From the wardrobe row by row: {n} tables, checks and harvests each, repeats passes until all are done"),
+    "rf.h": ("Бот стає перед шафою або сейфом, за компасом визначає, куди повернутий будинок, і йде по рядах "
+             "перевіреним маршрутом. Біля кожного столу читає меню: є Harvest — збирає і перевіряє, що зібралось. "
+             "Мішки складає в шафу. Якщо не всі столи зібрані — ще прохід через «Перевірити знову» (розділ «Цикл»), "
+             "скільки треба. Усе зібрано — контрольний прохід через кілька хвилин, далі чекає наступного збору. "
+             "Старт — стоячи перед шафою, щоб було видно її меню.",
+             "The bot stands at the wardrobe or safe, reads the compass to see which way the house faces, and walks "
+             "the rows on a proven route. At each table it reads the menu: Harvest → harvests and checks it worked. "
+             "Bags go to the wardrobe. If not every table is done — another pass after «Check again» (Cycle "
+             "section), as many as needed. All done — a control pass a few minutes later, then it waits for the "
+             "next harvest. Start facing the wardrobe so its menu is visible."),
+    "rf.info": ("Сторона будинку: {s} · {n} столів · маршрут: {r}{m}", "House side: {s} · {n} tables · route: {r}{m}"),
+    "rf.side_auto": ("визначиться на старті", "found at start"),
+    "rf.src.own": ("твій записаний", "your recorded one"),
+    "rf.src.preset": ("«6 столів» з бібліотеки", "«6 tables» from the library"),
+    "rf.src.none": ("немає", "none"),
+    "rf.mirror": (" · дзеркально", " · mirrored"),
+    "f.mirror": ("Перший ряд праворуч", "First row on the right"),
+    "f.mirror.h": ("Увімкни, якщо, стоячи спиною до шафи, перший ряд столів у тебе праворуч, а не ліворуч.",
+                   "Turn on if, with your back to the wardrobe, the first row of tables is on the right, not the left."),
+    "f.confirm": ("Контрольний прохід через, хв", "Control pass after, min"),
+    "f.confirm.h": ("Після того як усі столи зібрані — ще один прохід, щоб точно нічого не лишилось.",
+                    "After every table is harvested — one more pass to be sure nothing is left."),
+    "btn.rf_reset": ("Скинути прогрес", "Reset progress"),
+    "rf.reset.t": ("Скинути прогрес", "Reset progress"),
+    "rf.reset.q": ("Бот забуде, які столи вже зібрав у цьому рості, і сторону будинку. Маршрути не зміняться.",
+                   "The bot forgets which tables it already harvested this growth and the house side. Routes stay."),
+    "rf.no_storage": ("Не бачу шафи чи сейфа перед собою. Стань перед ними (щоб було видно меню Open) і запусти знову.",
+                      "No wardrobe or safe in front. Stand facing it (so the Open menu shows) and start again."),
+    "rf.stopped": ("Бот зупинився, щоб не блукати.", "The bot stopped instead of wandering."),
+    "rf.no_route": ("Немає маршруту для цієї сторони будинку.", "No route for this side of the house."),
+    "rf.begin": ("Будинок: {s} · {n} столів · маршрут {r}{m}", "House: {s} · {n} tables · route {r}{m}"),
+    "rf.step_table": ("Перевіряю: {n}", "Checking: {n}"),
+    "rf.miss": ("{n}: столу не видно (раз {k})", "{n}: table not visible (time {k})"),
+    "rf.fail": ("{n}: натиснув збір, але Harvest не зник — спробую наступним проходом",
+                "{n}: pressed harvest but Harvest is still there — will retry next pass"),
+    "rf.no_bags": ("Нічого не зібрано — шафу не відкриваю", "Nothing harvested — not opening the wardrobe"),
+    "rf.storage_lost": ("Не бачу шафи — мішки лишаю в рюкзаку, складу наступним проходом",
+                        "Can't see the wardrobe — keeping the bags, will store them next pass"),
+    "rf.dep_full": ("Шафа повна — мішки лишились у рюкзаку", "The wardrobe is full — bags stay in the bag"),
+    "rf.dep_closed": ("Шафа не відкрилась — спробую наступним проходом", "The wardrobe didn't open — will retry next pass"),
+    "rf.lost": ("{t}: не видно {k} проходи поспіль — перевір маршрут (рахую як зібраний, щоб не ходити без кінця)",
+                "{t}: not seen {k} passes in a row — check the route (counted as done so the bot doesn't loop forever)"),
+    "rf.why_pending": ("Ще не зібрано ({n}): {t} — ще один прохід", "Not harvested yet ({n}): {t} — another pass"),
+    "rf.why_confirm": ("Усі столи зібрано — контрольний прохід", "All tables harvested — control pass"),
+    "rf.why_grow": ("Усе зібрано й перевірено — чекаю наступного збору", "All harvested and checked — waiting for the next harvest"),
+    "rf.why_carry": ("Мішки ще в рюкзаку — спробую скласти", "Bags still in the bag — will try to store them"),
+    "rf.next": ("Наступний прохід через {m} хв: {w}", "Next pass in {m} min: {w}"),
+})
+T.update({
+    "sm.started": ("Розумний режим: від шафи по рядах, кожен стіл з перевіркою; проходи — поки не зібрано все",
+                   "Smart mode: from the wardrobe row by row, every table checked; passes until everything is harvested"),
+})

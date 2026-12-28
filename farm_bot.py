@@ -920,7 +920,7 @@ class Main(QMainWindow):
                   self.seg_side_home, self.lbl_side_home, "stretch", spacing=10)
         rr.setContentsMargins(0, 0, 0, 0)
         self.route_row.setLayout(rr)
-        self.smart_row = lab(tr("mode.smart.h"), "dim", wrap=True)
+        self.smart_row = lab(tr("mode.smart.h2", n=6), "dim", wrap=True)
         left = vbox(hbox(self.hero_dot, self.lbl_title, self.pill, "stretch", spacing=8), self.lbl_step, 6,
                     hbox(lab(tr("mode.l"), "muted"), self.seg_mode, 10, self.route_row, self.smart_row, "stretch",
                          spacing=10), spacing=6)
@@ -1036,24 +1036,19 @@ class Main(QMainWindow):
                 "trial": runs}
 
     def refresh_storages(self):
-        """Які сховища бот уже знає (сейф / шафа) і чи є в них «фото місця»."""
+        """Розумний режим: який маршрут візьме бот (сторона будинку, свій чи з бібліотеки, дзеркально)."""
         w = getattr(self, "storages_lab", None)
         if w is None:
             return
+        import rowfarm
         sm = self.cfg.get("smart", {})
-        mp = sm.get("map")
-        head = tr("sts.map", n=mp.get("tables", 0), d=time.strftime("%d.%m %H:%M", time.localtime(mp.get("t", 0)))) \
-            if mp else tr("sts.nomap")
-        sts = sm.get("storages") or []
-        if not sts:
-            w.setText(head + "\n" + tr("sts.none"))
-            return
-        parts = []
-        for st in sts:
-            kind = st.get("kind", "storage")
-            name = st.get("title", "").title() if kind == "storage" and st.get("title") else tr("st." + kind)
-            parts.append(name + (" · " + tr("sts.photo") if st.get("photos") else ""))
-        w.setText(head + "\n" + tr("sts.list", s=", ".join(parts)))
+        side = sm.get("side")
+        route, src = rowfarm.side_route(self.cfg, side or "S")
+        n = len(rowfarm.table_names(route))
+        w.setText(tr("rf.info", s=side or tr("rf.side_auto"), n=n, r=tr("rf.src." + (src or "none")),
+                     m=tr("rf.mirror") if sm.get("mirror") else ""))
+        if hasattr(self, "smart_row"):
+            self.smart_row.setText(tr("mode.smart.h2", n=n))
 
     def request_survey(self):
         """Наступний старт розумного режиму почнеться з розвідки кімнати."""
@@ -1090,8 +1085,8 @@ class Main(QMainWindow):
 
     def render_chips(self):
         if self.cfg.get("mode") == "smart":
-            names = [t["name"] for t in self.cfg["smart"].get("tables", [])]
-            names += [n for n in self.cur_tables if n not in names]
+            import rowfarm
+            names = rowfarm.table_names(rowfarm.side_route(self.cfg, self.cfg["smart"].get("side") or "S")[0])
         else:
             names = [s.get("name") for s in self.cfg["route"] if s["type"] == "harvest"]
         if len(self.chips) != len(names):
@@ -2153,18 +2148,19 @@ class Main(QMainWindow):
         switch(c, "settings", "focus_guard", "f.focus", "f.focus.h")
 
         c = section(0, tr("sec.smart"), "eye")
-        c.add(lab(tr("smart.h"), "dim", wrap=True))
+        c.add(lab(tr("rf.h"), "dim", wrap=True))
         self.storages_lab = lab("", "body", wrap=True)
         c.add(self.storages_lab)
-        self.refresh_storages()
-        entry(c, "smart", "table_count", "f.tcount", int, "f.tcount.h")
-        entry(c, "smart", "watch_min", "f.watch", float, "f.watch.h")
+        sw = Switch(bool(self.cfg["smart"].get("mirror")))
+        sw.toggled.connect(self.set_mirror)
+        c.add(Field(tr("f.mirror"), tr("f.mirror.h"), sw))
+        entry(c, "smart", "confirm_min", "f.confirm", float, "f.confirm.h")
         switch(c, "smart", "save_frames", "f.frames", "f.frames.h")
-        c.add(hbox(button(tr("btn.survey"), "map", "soft", self.request_survey),
-                   button(tr("btn.vision"), "eye", "ghost", self.test_vision),
+        c.add(hbox(button(tr("btn.vision"), "eye", "soft", self.test_vision),
                    button(tr("btn.frames"), "folder", "ghost", lambda: self.open_data(os.path.join("debug", "smart"))),
-                   button(tr("btn.smart_reset"), "refresh", "ghost", self.reset_smart), "stretch", spacing=8,
+                   button(tr("btn.rf_reset"), "refresh", "ghost", self.reset_smart), "stretch", spacing=8,
                    margins=(0, 8, 0, 0)))
+        self.refresh_storages()
 
         c = section(1, tr("sec.prices"), "money")
         entry(c, "prices", "green", "f.green", float, "f.green.h")
@@ -2429,10 +2425,19 @@ class Main(QMainWindow):
         if hasattr(self, "side_route"):
             self.side_route.setText("AI" if smart_on else self.cfg["route_side"])
 
+    def set_mirror(self, v):
+        self.save_value("smart", "mirror", bool(v))
+        self.refresh_storages()
+        self.render_chips()
+
     def reset_smart(self):
-        if not self.confirm(tr("smart.reset.t"), tr("smart.reset.q")):
+        if not self.confirm(tr("rf.reset.t"), tr("rf.reset.q")):
             return
-        for k in ("mouse_per_deg", "view_deg_per_px", "tables", "storages", "map", "others", "survey_req"):
+        try:
+            os.remove(os.path.join(DATA, "smart_state.json"))
+        except OSError:
+            pass
+        for k in ("mouse_per_deg", "view_deg_per_px", "tables", "storages", "map", "others", "survey_req", "side"):
             self.cfg["smart"].pop(k, None)
         tdir = os.path.join(DATA, "templates")
         for f in (os.listdir(tdir) if os.path.isdir(tdir) else []):
@@ -2788,7 +2793,7 @@ class Main(QMainWindow):
             self.cfg.setdefault(ev[1], {})[ev[2]] = ev[3]
             self.persist()
             self.refresh_onboard()
-            if ev[2] in ("storages", "map"):
+            if ev[2] in ("storages", "map", "side"):
                 self.refresh_storages()
             if ev[2] == "table_count":
                 e = self.inputs.get(("smart", "table_count"))

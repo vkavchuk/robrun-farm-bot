@@ -113,7 +113,10 @@ DEFAULT_CONFIG = {
     "route_side": None,
     # режим роботи: "route" — за записаним маршрутом, "smart" — сам шукає дозрілі столи
     "mode": "route",
-    "smart": {"table_count": 6, "watch_min": 4, "save_frames": True},
+    # розумний режим: маршрут «6 столів» (або свій) для сторони, яку бот визначає за компасом біля сховища;
+    # mirror — перший ряд праворуч від сховища; confirm_min — контрольний прохід після повного збору
+    "smart": {"table_count": 6, "watch_min": 4, "save_frames": True, "mirror": False, "confirm_min": 5,
+              "max_miss": 3},
     "ui": {"lang": "uk", "theme": "light"},
     "update": {"auto": True, "skip": ""},
 }
@@ -149,6 +152,8 @@ def load_config():
     cfg["prices"].setdefault("green", DEFAULT_CONFIG["prices"]["green"])
     for k, v in DEFAULT_CONFIG["vision"]["templates"].items():
         cfg["vision"]["templates"].setdefault(k, v)
+    if cfg.get("mode") not in ("route", "smart"):
+        cfg["mode"] = "smart"   # 3.4.0 мала окремий режим «План» — тепер це розумний режим
     fix_deposit_slots(cfg)
     link_routes(cfg)
     return cfg
@@ -1056,8 +1061,9 @@ class Engine:
             import smart as smart_mod
             eyes = smart_mod.Eyes(self.vision, getattr(self.scanner, "ocr", None),
                                   os.path.join(DATA, "debug", "smart") if self.cfg["smart"].get("save_frames") else None)
-            farm = smart_mod.SmartFarm(self, eyes, self.cfg, data_dir=DATA)
-            n_tables = int(self.cfg["smart"].get("table_count", 6) or 0)
+            import rowfarm
+            farm = rowfarm.RowFarm(self, smart_mod.SmartFarm(self, eyes, self.cfg, data_dir=DATA), self.cfg, DATA)
+            n_tables = len(farm.tables()) or 6
             self.log(tr("sm.started"))
         else:
             n_tables = sum(1 for st in self.cfg["route"] if st["type"] == "harvest")
@@ -1082,7 +1088,10 @@ class Engine:
                 try:
                     self.need_focus = True
                     if farm:
-                        farm.cycle(stats, self.deposit)
+                        if not farm.begin():
+                            self.log(tr("rf.stopped"))
+                            break
+                        farm.run_pass(stats)
                     else:
                         self.run_steps(self.cfg["route"], stats)
                     errors = 0
@@ -1098,8 +1107,8 @@ class Engine:
                 finally:
                     self.need_focus = False
                     self.release_all()
-                if farm:  # після розвідки кількість столів відома точно
-                    n_tables = int(self.cfg["smart"].get("table_count", n_tables) or n_tables)
+                if farm:
+                    n_tables = len(farm.tables()) or n_tables
                 rec = {k: v for k, v in stats.items() if k not in ("table_i", "table_n", "surveyed")}
                 rec.update(start=t0, end=time.time(), n_tables=n_tables,
                            side=None if farm else self.cfg.get("route_side"), mode="smart" if farm else "route")
@@ -1116,8 +1125,13 @@ class Engine:
                 if self.once:
                     break
                 if farm:
-                    # розумний режим: чекати, поки щось дозріє, — перевіряти з сейфа раз на кілька хвилин
-                    self.smart_wait(farm, stats)
+                    # розумний режим: ще прохід, поки не всі столи зібрані; потім контрольний; потім — до збору
+                    wait, why, kw = farm.next_wait()
+                    self.emit("next", time.time() + wait)
+                    self.emit("step", tr(why, **kw))
+                    self.log(tr("rf.next", m=f"{wait / 60:.0f}", w=tr(why, **kw)))
+                    self.sleep(wait, skippable=True)
+                    self.emit("next", None)
                     continue
                 # маршрут збився: жодного столу не знайдено кілька циклів підряд
                 if n_tables and stats["missed"] == n_tables:
@@ -1158,54 +1172,6 @@ class Engine:
             self.emit("next", None)
             self.emit("state", "stopped")
             self.log(tr("e.stopped"))
-
-
-    def smart_wait(self, farm, stats):
-        """Між заходами розумного режиму: раз на watch_min хвилин подивитись з сейфа на кімнату.
-        Щойно видно дозрілий стіл — новий захід. «Зібрати зараз» — одразу."""
-        mp = self.cfg["smart"].get("map") or {}
-        if mp and not mp.get("icons", True):
-            # над столами нема іконок — дивитись нема на що; наступний обхід за таймером росту
-            wait = float(self.cfg["settings"].get("grow_wait_min", 60)) * 60
-            if stats.get("growing") and stats.get("harvested"):
-                wait = min(wait, float(self.cfg["settings"].get("retry_min", 10)) * 60)
-            self.emit("next", time.time() + wait)
-            self.emit("step", tr("sm.step_wait"))
-            self.log(tr("sm.watch_timer", m=f"{wait / 60:.0f}"))
-            self.sleep(wait, skippable=True)
-            self.emit("next", None)
-            return
-        every = max(1.0, float(self.cfg["smart"].get("watch_min", 4))) * 60
-        if stats.get("not_ready") and not stats.get("harvested"):
-            every = max(every, self.cfg["settings"].get("retry_min", 10) * 60 / 2)
-        if stats.get("harvested") and not stats.get("missed"):
-            # щойно склали — одразу ще раз глянути: могли дозріти ті, що чекали, або щось пропустили
-            self.need_focus = True
-            try:
-                n = farm.peek()
-            finally:
-                self.need_focus = False
-                self.release_all()
-            self.log(tr("sm.peek", n=n))
-            if n:
-                return
-        while True:
-            self.log(tr("sm.watch", m=f"{every / 60:.0f}"))
-            self.emit("next", time.time() + every)
-            self.emit("step", tr("sm.step_wait"))
-            skipped = self.sleep(every, skippable=True)
-            self.emit("next", None)
-            if skipped:
-                return
-            self.need_focus = True
-            try:
-                n = farm.peek()
-            finally:
-                self.need_focus = False
-                self.release_all()
-            self.log(tr("sm.peek", n=n))
-            if n:
-                return
 
 
 # ======================================================================= Запис маршруту
