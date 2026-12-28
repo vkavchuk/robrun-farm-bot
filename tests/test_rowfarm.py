@@ -242,6 +242,23 @@ def test_wrong_timer_does_not_skip_ready_table():
     assert st["tables"]["Стіл 3"] == "ok" and w.harvested.get("Стіл 3") == 1
 
 
+def test_ready_table_found_even_if_icon_hidden_and_timer_recent():
+    """Іконки спершу не видно, а таймер каже «нещодавно зібрано» — бот все одно доворочує камеру і збирає."""
+    w = World()
+    rf, e = make(w)
+    rf.st["done"]["Стіл 2"] = w.t - 6 * 60
+    real = e.table_icon
+    hidden = {"n": 1}
+    def icon():
+        if w.at == "Стіл 2" and hidden["n"] > 0:
+            hidden["n"] -= 1
+            return None
+        return real()
+    e.table_icon = icon
+    st, _, _ = one_pass(rf, w)
+    assert st["tables"]["Стіл 2"] == "ok" and w.harvested.get("Стіл 2") == 1
+
+
 def test_not_ready_table_is_quick():
     """Недозрілий стіл: бот бачить годинник і йде далі без пошуку і без натискання E."""
     w = World(ripe_at={n: T0 + 3600 for n in NAMES})

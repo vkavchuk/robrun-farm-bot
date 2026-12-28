@@ -1214,3 +1214,5 @@ T.update({
 })
 
 T.update({"chip.fail": ("не зібрано", "not harvested")})
+
+T.update({"e.icon": ("      іконка {n}: годинник (збіг {sc}, зеленого {g}%)", "      icon {n}: clock (match {sc}, green {g}%)")})

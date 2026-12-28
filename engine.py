@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.6.3"
+APP_VERSION = "3.6.4"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -873,11 +873,13 @@ class Engine:
         if not (self.vision and self.vision.has("harvest_prompt")):
             return "ready"   # знімка нема — по-старому: просто тиснемо E
         icons = self.vision.table_icons()
+        self.icon_info = None
         if not icons:
             return None
         m = self.vision.sct.monitors[1]
         cx, cy = m["left"] + m["width"] / 2, m["top"] + m["height"] / 2
         near = min(icons, key=lambda i: (i["x"] - cx) ** 2 + (i["y"] - cy) ** 2 * 0.5)
+        self.icon_info = near
         if abs(near["x"] - cx) > m["width"] * float(self.cfg["harvest"].get("icon_max_dx", 0.3)):
             return None
         return "ready" if near["ready"] else "growing"
@@ -890,6 +892,13 @@ class Engine:
         self.sleep(0.15)
         b = self.table_icon()
         return a if a == b else (b or a)
+
+    def _icon_note(self, name):
+        """Для журналу: що саме бот побачив на іконці (щоб розібратись, якщо він помилився)."""
+        i = getattr(self, "icon_info", None)
+        if i:
+            self.log(tr("e.icon", n=table_name(name), sc=f"{i['score']:.2f}", g=f"{i['lime'] * 100:.1f}"))
+        self._debug_shot("table_growing")
 
     def _press_harvest(self, h, key):
         if h.get("mode", "press") == "hold":
@@ -913,13 +922,6 @@ class Engine:
         ago = self.clock() - self.last_ok.get(name, 0)
         recent = ago < grow * 0.92
         state = self._look_table()
-        if state is None and recent:
-            # нещодавно зібрано і іконки не видно — не витрачаємо час на пошук
-            self.log(tr("e.growing", n=table_name(name), m=f"{ago / 60:.0f}"))
-            stats["growing"] += 1
-            stats["tables"][name] = "growing"
-            self.emit("table", name, "growing")
-            return
         if state is None:
             deg_px = self.cfg["settings"]["px_per_90deg"] / 90
             for deg in h.get("seek_degrees", [4, -4, 8, -8, 13, -13]):
@@ -933,6 +935,7 @@ class Engine:
                     stats.setdefault("seek", {})[name] = deg
                     break
             if state is None:
+                self._debug_shot("table_none")
                 self.mouse_dx(-turned)
                 self.log(tr("e.no_menu", n=table_name(name)))
                 stats["missed"] += 1
@@ -940,6 +943,7 @@ class Engine:
                 self.emit("table", name, "miss")
                 return
         if state == "growing":
+            self._icon_note(name)
             st_ = "growing" if recent else "not_ready"
             if st_ == "growing":
                 self.log(tr("e.growing", n=table_name(name), m=f"{ago / 60:.0f}"))
@@ -964,6 +968,7 @@ class Engine:
                 status = "ok"
                 break
         if status == "fail":
+            self._debug_shot("table_fail")
             self.log(tr("rf.fail", n=table_name(name)))
             stats["not_ready"] += 1
         else:
