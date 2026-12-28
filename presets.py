@@ -55,8 +55,10 @@ def make(name, routes, author="", note="", draft=False, base=None):
 
 
 def valid(p):
+    """Набір маршрутів. Свій щойно створений (format = robrun-preset) може бути ще порожнім."""
     return isinstance(p, dict) and isinstance(p.get("routes"), dict) and \
-        any(isinstance(p["routes"].get(h), list) and p["routes"].get(h) for h in SIDES)
+        (any(isinstance(p["routes"].get(h), list) and p["routes"].get(h) for h in SIDES) or
+         (p.get("format") == FORMAT and bool(p.get("name"))))
 
 
 def _load_dir(d, builtin):
@@ -73,7 +75,7 @@ def _load_dir(d, builtin):
             p.setdefault("id", f[:-5])
             p.setdefault("name", f[:-5])
             p["routes"] = full_routes(p["routes"])
-            p.setdefault("tables", max(count_tables(v) for v in p["routes"].values()))
+            p.setdefault("tables", max((count_tables(v) for v in p["routes"].values()), default=0))
         except (TypeError, ValueError, KeyError, AttributeError):
             continue  # пошкоджений файл набору — пропустити, а не впасти
         p["_path"], p["_builtin"] = os.path.join(d, f), builtin
@@ -100,8 +102,14 @@ def clean(p):
     return {k: v for k, v in p.items() if not k.startswith("_")}
 
 
+def touched(p):
+    """Коли набір востаннє змінювали (для сортування «Нові»)."""
+    return str(p.get("updated") or p.get("created") or "")
+
+
 def save_user(p):
     os.makedirs(USER_DIR, exist_ok=True)
+    p["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
     path = os.path.join(USER_DIR, f"{p['id']}.json")
     save_json(path, clean(p))
     return path
@@ -114,7 +122,7 @@ def import_file(path):
     p.setdefault("name", os.path.splitext(os.path.basename(path))[0])
     p.setdefault("id", f"{slug(p['name'])}_{int(time.time())}")
     p["routes"] = full_routes(p["routes"])
-    p["tables"] = max(count_tables(v) for v in p["routes"].values())
+    p["tables"] = max((count_tables(v) for v in p["routes"].values()), default=0)
     p["format"] = FORMAT
     save_user(p)
     return p

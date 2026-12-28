@@ -381,6 +381,7 @@ class Dialog(QDialog):
         self.setWindowTitle(title)
         self.setModal(True)
         self.result_value = None
+        self.clicked = None
         self.setMinimumWidth(480)
         l = QVBoxLayout(self)
         l.setContentsMargins(26, 24, 26, 22)
@@ -425,6 +426,7 @@ class Dialog(QDialog):
             parent.style_titlebar(self)
 
     def finish(self, v):
+        self.clicked = v
         self.result_value = (self.edit.text() if (self.edit is not None and v) else v)
         self.accept()
 
@@ -705,8 +707,9 @@ class RouteMap(QWidget):
         pts = [(x, y, -1, "start")]
         for i, s in enumerate(self.route):
             t = s.get("type")
-            if t == "align" and s.get("heading") in self.DIRS:
-                ang = "NESW".index(s["heading"]) * 90.0
+            if t == "align":
+                from engine import align_target
+                ang = align_target(s)[1]
                 pts.append((x, y, i, "align"))
             elif t == "turn" and "deg" in s:
                 ang = (ang + float(s["deg"])) % 360

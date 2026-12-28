@@ -1103,3 +1103,81 @@ T.update({
     "sm.started": ("Розумний режим: від шафи по рядах, кожен стіл з перевіркою; проходи — поки не зібрано все",
                    "Smart mode: from the wardrobe row by row, every table checked; passes until everything is harvested"),
 })
+
+T.update({
+    "sm.started": ("Розумний режим: обраний маршрут по рядах, кожен стіл з перевіркою; проходи — поки не зібрано все",
+                   "Smart mode: the chosen route row by row, every table checked; passes until everything is harvested"),
+    "mode.smart.h2": ("Іде обраним маршрутом ({n} ст.) по рядах. Перевіряє кожен стіл, повторює проходи, поки не "
+                      "збере все, потім контрольний прохід.",
+                      "Walks the chosen route ({n} tables) row by row. Checks every table, repeats passes until "
+                      "everything is harvested, then a control pass."),
+    "rf.begin2": ("Маршрут {s} · {n} столів · по черзі, ряд за рядом", "Route {s} · {n} tables · in order, row by row"),
+    "rf.no_route2": ("Маршрут {h} не готовий: потрібні столи і крок «Шафа/Сейф». Обери або запиши маршрут на сторінці "
+                     "«Маршрути».", "Route {h} is not ready: it needs tables and a Storage step. Pick or record a "
+                     "route on the Routes page."),
+    "rf.h2": ("Бот іде обраним маршрутом (сторінка «Маршрути», сторона N/E/S/W) — тим самим, що й у режимі «Маршрут». "
+              "Біля кожного столу перевіряє, що Harvest зник; мішки складає, лише якщо щось зібрав. Не всі столи "
+              "дозріли — ще прохід через «Перевірити знову». Усе зібрано — контрольний прохід, потім чекає збору.",
+              "The bot walks the chosen route (Routes page, side N/E/S/W) — the same one as in Route mode. At each "
+              "table it checks that Harvest is gone; it stores bags only if it harvested something. Not all tables "
+              "ripe — another pass after “Check again”. Everything harvested — a control pass, then it waits."),
+    "rf.info2": ("Маршрут {s}: {n} столів", "Route {s}: {n} tables"),
+    "e.harvest_again": ("  {n}: Harvest ще видно — натискаю ще раз", "  {n}: Harvest still visible — pressing again"),
+    "e.compass_deg_lost": ("  Компас: не прочитав градуси (ціль {d}). Перевір: Налаштування → Розпізнавання → «Тест компаса»",
+                           "  Compass: could not read degrees (target {d}). Check: Settings → Recognition → “Compass test”"),
+    "e.cam_deg_ok": ("    камера на {d} (зараз {h}°)", "    camera at {d} (now {h}°)"),
+    "e.cam_deg_far": ("    камера: ціль {d}, вийшло {h}°", "    camera: target {d}, got {h}°"),
+    "compass.deg": ("градуси (OCR): {d}", "degrees (OCR): {d}"),
+    "compass.deg_none": ("градуси (OCR): не прочитано", "degrees (OCR): not read"),
+    "step.align": ("Камера на {h} (компас)", "Camera to {h} (compass)"),
+    "st.align_tip": ("Буква N, NE, E, SE, S, SW, W, NW або число градусів 0–359 (наприклад 15 або 300)",
+                     "Letter N, NE, E, SE, S, SW, W, NW or degrees 0–359 (e.g. 15 or 300)"),
+    "rec.no_compass": ("Компас не розпізнано (ні букв, ні цифр). Перевір «Тест компаса» в Налаштуваннях",
+                       "Compass not recognised (no letters, no numbers). Check “Compass test” in Settings"),
+    # ---- маршрути
+    "rt.title": ("Маршрут", "Route"),
+    "rt.new": ("Новий маршрут", "New route"),
+    "rt.new.tip": ("Створити порожній маршрут з назвою; старі маршрути не змінюються",
+                   "Create an empty named route; your other routes stay as they are"),
+    "rt.new.q": ("Назва нового маршруту (наприклад «Мій дім, 6 столів»).",
+                 "Name of the new route (e.g. “My house, 6 tables”)."),
+    "rt.new.default": ("Мій маршрут {n}", "My route {n}"),
+    "rt.created": ("Створено маршрут «{n}»", "Route “{n}” created"),
+    "rt.rec.q": ("Куди записати?\n\n«Новий маршрут» — окремий маршрут з цією назвою, інші не зміняться.\n"
+                 "«Дописати» — кроки додаються в кінець поточного маршруту {h}.\n\nПісля вибору у тебе 5 секунд: "
+                 "перейди в гру і стань біля шафи/сейфа. W A S D — рух (будь-яка розкладка), Shift, F5 — камера по "
+                 "компасу, F8 — стіл, F9 — шафа/сейф, F12 — кінець.",
+                 "Where to record?\n\n“New route” — a separate route with this name, others stay as they are.\n"
+                 "“Append” — steps are added to the end of the current route {h}.\n\nAfter that you have 5 seconds: "
+                 "switch to the game and stand at the storage. W A S D — move (any keyboard layout), Shift, F5 — camera "
+                 "by compass, F8 — table, F9 — storage, F12 — finish."),
+    "rt.rec.new": ("Новий маршрут", "New route"),
+    "rt.rec.append": ("Дописати", "Append"),
+    "rt.copy_made": ("Вбудований маршрут не змінюється — створено твою копію «{n}», зміни зберігаються в неї",
+                     "Built-in routes stay unchanged — your copy “{n}” was created and changes are saved there"),
+    "rt.copy_name": ("{n} (моя копія)", "{n} (my copy)"),
+    "rt.autosave": ("Зміни зберігаються автоматично", "Changes are saved automatically"),
+    "rt.sort": ("Сортування", "Sort"),
+    "rt.sort.recent": ("Нові", "Recent"),
+    "rt.sort.name": ("Назва", "Name"),
+    "rt.sort.tables": ("Столи", "Tables"),
+    "rt.rename": ("Перейменувати", "Rename"),
+    "rt.rename.q": ("Нова назва маршруту", "New route name"),
+    "rt.duplicate": ("Дублювати", "Duplicate"),
+    "rt.renamed": ("Маршрут перейменовано: «{n}»", "Route renamed: “{n}”"),
+    "rt.duplicated": ("Створено копію «{n}»", "Copy “{n}” created"),
+    "rt.empty_side": ("Сторона {h} порожня. Запиши маршрут (кнопка «Записати») або додай кроки кнопками вище.",
+                      "Side {h} is empty. Record a route (“Record”) or add steps with the buttons above."),
+    "rt.updated": ("змінено {d}", "edited {d}"),
+    "lib.title": ("Мої маршрути", "My routes"),
+    "lib.save": ("Зберегти як…", "Save as…"),
+    "lib.save.tip": ("Зберегти поточний маршрут (усі 4 сторони) під новою назвою", "Save the current route (all 4 sides) under a new name"),
+    "lib.more": ("Ще: перейменувати, дублювати, експорт, видалити", "More: rename, duplicate, export, delete"),
+    "lib.delete": ("Видалити маршрут", "Delete route"),
+    "lib.delete.q": ("Видалити маршрут «{n}»? Це не можна скасувати.", "Delete route “{n}”? This cannot be undone."),
+    "lib.st_clean": ("Активний: «{n}»", "Active: “{n}”"),
+    "lib.st_mod": ("Активний: «{n}»", "Active: “{n}”"),
+    "lib.st_none": ("Зараз маршрут без назви. Збережи його кнопкою «Зберегти як…».",
+                    "The current route has no name. Save it with “Save as…”."),
+    "lib.st_empty": ("Обери маршрут зі списку або створи новий.", "Pick a route from the list or create a new one."),
+})

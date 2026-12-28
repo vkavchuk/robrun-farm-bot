@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.5.0"
+APP_VERSION = "3.6.0"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -162,16 +162,75 @@ def load_config():
     return cfg
 
 
+# ----------------------------------------------------------------------- компас: букви і градуси
+COMPASS = {"N": 0, "NE": 45, "E": 90, "SE": 135, "S": 180, "SW": 225, "W": 270, "NW": 315}
+COMPASS_ORDER = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
+def nearest_side(deg):
+    return SIDES[int(round((float(deg) % 360) / 90.0)) % 4]
+
+
+def align_target(s):
+    """Крок «Компас» → (буква або None, градуси). Буква: {"heading": "N"}; число: {"deg": 300}."""
+    if "deg" in s and s.get("deg") is not None:
+        d = float(s["deg"]) % 360
+        return None, d
+    h = str(s.get("heading", "N")).upper()
+    if h in COMPASS:
+        return h, float(COMPASS[h])
+    try:
+        return None, float(h) % 360
+    except ValueError:
+        return "N", 0.0
+
+
+def align_label(s):
+    h, d = align_target(s)
+    return h if h else f"{d:.0f}°"
+
+
+def set_align(s, value):
+    """Записати в крок «Компас» букву (N, NE …) або число градусів 0–359. False — значення не підходить."""
+    v = str(value).strip().upper().rstrip("°").strip()
+    if v in COMPASS:
+        s.pop("deg", None)
+        s["heading"] = v
+        return True
+    try:
+        d = float(v.replace(",", "."))
+    except ValueError:
+        return False
+    if not 0 <= d <= 360:
+        return False
+    d = round(d) % 360
+    letter = next((k for k, x in COMPASS.items() if x == d), None)
+    if letter:
+        s.pop("deg", None)
+        s["heading"] = letter
+    else:
+        s.pop("heading", None)
+        s["deg"] = d
+    return True
+
+
+def _set_deg(s, d):
+    d = round(float(d)) % 360
+    s.pop("heading", None)
+    s.pop("deg", None)
+    set_align(s, d)
+
+
 # ----------------------------------------------------------------------- 4 сторони
 def guess_side(route):
     """Сторона маршруту = куди дивиться камера біля сейфа (останній «компас» перед кроком «Сейф»)."""
     last = None
     for s in route:
         if s.get("type") == "align":
-            last = s.get("heading")
+            last = nearest_side(align_target(s)[1])
         elif s.get("type") == "deposit" and last:
             return last
-    heads = [s.get("heading") for s in route if s.get("type") == "align"]
+    heads = [nearest_side(align_target(s)[1]) for s in route if s.get("type") == "align"]
     return heads[0] if heads else None
 
 
@@ -198,15 +257,14 @@ def rotate_route(route, k):
     змінюються лише букви компаса."""
     out = copy.deepcopy(route)
     for s in out:
-        if s.get("type") == "align" and s.get("heading") in tuple(SIDES):
-            s["heading"] = SIDES[(SIDES.index(s["heading"]) + k) % 4]
+        if s.get("type") == "align":
+            _set_deg(s, align_target(s)[1] + 90 * k)
     return out
 
 
 def mirror_route(route):
     """Дзеркало зліва-направо: A↔D, повороти в інший бік, E↔W на компасі."""
     swap_k = {"a": "d", "d": "a"}
-    swap_h = {"E": "W", "W": "E"}
     out = copy.deepcopy(route)
     for s in out:
         t = s.get("type")
@@ -221,7 +279,7 @@ def mirror_route(route):
             if "dx" in s:
                 s["dx"] = -s["dx"]
         elif t == "align":
-            s["heading"] = swap_h.get(s.get("heading"), s.get("heading"))
+            _set_deg(s, 360 - align_target(s)[1])
     return out
 
 
@@ -301,7 +359,7 @@ def step_text(s):
     if t == "log":
         return s.get("text", "")
     if t == "align":
-        return tr("step.align", h=s.get("heading", "?"))
+        return tr("step.align", h=align_label(s))
     return json.dumps(s, ensure_ascii=False)
 
 
@@ -622,7 +680,7 @@ class Engine:
             elif t == "log":
                 self.log(s["text"])
             elif t == "align":
-                self.align(s["heading"], s.get("tolerance", 3))
+                self.align_step(s)
             elif t == "stash_bags":
                 self.stash_bags(s)
 
@@ -636,9 +694,66 @@ class Engine:
             done = t
             time.sleep(0.01)
 
+    def align_step(self, s):
+        """Крок «Компас»: буква — по знімку букви (найточніше), якщо знімок є; інакше і для чисел — за
+        градусами, які бот читає з компаса (цифри 15, 30 … 345 і букви)."""
+        letter, deg = align_target(s)
+        if letter in SIDES and self.vision.has("compass_" + letter):
+            return self.align(letter, s.get("tolerance", 3))
+        return self.align_deg(deg, s.get("tol_deg", 2.0))
+
+    def compass_deg(self):
+        """Куди зараз дивиться камера, градуси 0–359 (OCR смуги компаса). None — не прочитали."""
+        ocr = getattr(self.scanner, "ocr", None)
+        if ocr is None or not getattr(ocr, "ok", False) or not (self.vision and self.vision.enabled):
+            return None
+        import smartvision as sv
+        img = self.vision.grab_bgr(None)[0]
+        x0, y0, x1, y1 = sv.frac_box(img.shape, sv.COMPASS_REGION)
+        h, _ = sv.parse_heading(ocr.words(img[y0:y1, x0:x1]), x1 - x0)
+        return h
+
+    def align_deg(self, target, tol=2.0):
+        """Повернути камеру на target градусів за компасом. Вчить чутливість миші (px_per_90deg)."""
+        import smartvision as sv
+        st = self.cfg["settings"]
+        label = f"{target:.0f}°"
+        h = self.compass_deg()
+        tries = 0
+        while h is None and tries < 3:   # цифри не прочитались — трохи повернути і ще раз
+            self.mouse_dx(st["px_per_90deg"] / 6)
+            self.sleep(0.25)
+            h = self.compass_deg()
+            tries += 1
+        if h is None:
+            self.log(tr("e.compass_deg_lost", d=label))
+            return False
+        for i in range(10):
+            d = sv.angle_diff(h, target)
+            if abs(d) <= tol:
+                self.log(tr("e.cam_deg_ok", d=label, h=f"{h:.0f}"))
+                return True
+            ppd = st["px_per_90deg"] / 90.0
+            move = d * ppd * (0.85 if i == 0 else 1.0)
+            self.mouse_dx(move)
+            self.sleep(0.25)
+            new = self.compass_deg()
+            if new is None:
+                continue
+            moved = sv.angle_diff(h, new)
+            if abs(d) > 8 and abs(moved) > 3 and (moved > 0) == (d > 0):
+                real = abs(move / moved) * 90
+                if 300 < real < 30000:
+                    st["px_per_90deg"] = round(st["px_per_90deg"] * 0.5 + real * 0.5)
+            h = new
+        self.log(tr("e.cam_deg_far", d=label, h=f"{h:.0f}"))
+        return False
+
     def align(self, heading, tol=3):
         """Повертає камеру мишею, поки буква heading на компасі не стане під центральну рисочку."""
         if not self.vision.has("compass_" + heading):
+            if heading in COMPASS:
+                return self.align_deg(COMPASS[heading])
             self.log(tr("e.no_compass_tpl", h=heading))
             return
         # скільки пікселів миші на 1 піксель компаса; уточнюється по ходу
@@ -763,7 +878,29 @@ class Engine:
                     status = "not_ready"
             if status == "ok":
                 self.sleep(max(0.0, h.get("duration", 5.5) - (0.9 if check else 0)))
-        if status == "ok":
+        if status == "ok" and getattr(self, "verify_harvest", False) and self.vision.has("harvest_prompt"):
+            # розумний режим: переконатись, що «Harvest» зник; якщо ні — натиснути ще раз
+            for attempt in range(2):
+                self.sleep(0.5)
+                if not self.vision.find("harvest_prompt"):
+                    break
+                if attempt == 1:
+                    status = "fail"
+                    break
+                self.log(tr("e.harvest_again", n=table_name(name)))
+                if h.get("mode", "press") == "hold":
+                    self.key_down(key)
+                    try:
+                        self.sleep(h.get("duration", 5.5))
+                    finally:
+                        self.key_up(key)
+                else:
+                    self.tap(key)
+                    self.sleep(h.get("duration", 5.5))
+        if status == "fail":
+            self.log(tr("rf.fail", n=table_name(name)))
+            stats["not_ready"] += 1
+        elif status == "ok":
             for _ in range(int(h.get("pickup_presses", 0))):
                 self.sleep(h.get("pickup_gap", 0.4))
                 self.tap(h.get("pickup_key", key))
@@ -1061,11 +1198,8 @@ class Engine:
         smart_mode = self.cfg.get("mode") == "smart"
         farm = None
         if smart_mode:
-            import smart as smart_mod
-            eyes = smart_mod.Eyes(self.vision, getattr(self.scanner, "ocr", None),
-                                  os.path.join(DATA, "debug", "smart") if self.cfg["smart"].get("save_frames") else None)
             import rowfarm
-            farm = rowfarm.RowFarm(self, smart_mod.SmartFarm(self, eyes, self.cfg, data_dir=DATA), self.cfg, DATA)
+            farm = rowfarm.RowFarm(self, self.cfg, DATA)
             n_tables = len(farm.tables()) or 6
             self.log(tr("sm.started"))
         else:
@@ -1114,7 +1248,7 @@ class Engine:
                     n_tables = len(farm.tables()) or n_tables
                 rec = {k: v for k, v in stats.items() if k not in ("table_i", "table_n", "surveyed")}
                 rec.update(start=t0, end=time.time(), n_tables=n_tables,
-                           side=None if farm else self.cfg.get("route_side"), mode="smart" if farm else "route")
+                           side=self.cfg.get("route_side"), mode="smart" if farm else "route")
                 if stopped:
                     # зупинили посеред заходу — зберегти те, що вже встигли зібрати і скласти
                     if stats["harvested"] or stats["deposits"]:
@@ -1180,7 +1314,8 @@ class Engine:
 # ======================================================================= Запис маршруту
 class Recorder:
     MOVE = {"w", "a", "s", "d"}
-    SPECIAL = {pk.Key.shift: "shift", pk.Key.space: "space"}
+    VK = {0x57: "w", 0x41: "a", 0x53: "s", 0x44: "d"}   # коди клавіш — однакові на EN/UA/RU розкладці
+    SPECIAL = {pk.Key.shift: "shift", pk.Key.shift_l: "shift", pk.Key.shift_r: "shift", pk.Key.space: "space"}
 
     def __init__(self, events):
         self.ev = events
@@ -1199,6 +1334,9 @@ class Recorder:
     def _name(self, key):
         if key in self.SPECIAL:
             return self.SPECIAL[key]
+        vk = getattr(key, "vk", None)
+        if vk in self.VK:
+            return self.VK[vk]
         ch = getattr(key, "char", None)
         return ch.lower() if ch and ch.lower() in self.MOVE else None
 

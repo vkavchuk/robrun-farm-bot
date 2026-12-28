@@ -31,6 +31,7 @@ from ui_widgets import (Badge, BagsStat, Bar, Card, Chip, Dialog, Donut, Dot, Hi
 import i18n  # noqa: E402
 import presets
 import updater
+import engine
 from engine import (INSTALLED, APP_AUTHOR, APP_BUILT, APP_NAME, APP_SIGN, APP_VERSION, BASE, CONFIG_PATH, DATA, RES, SIDES, STATS_PATH,
                     UPDATE_REPO, Engine, Recorder,
                     Vision, di, fix_deposit_slots, link_routes, load_config, load_json, mirror_route,
@@ -328,7 +329,7 @@ def step_param(s):
     if t == "move":
         return " + ".join(str(k).upper() for k in (s.get("keys") or [s.get("key", "?")]))
     if t == "align":
-        return s.get("heading", "?")
+        return engine.align_label(s)
     if t == "harvest":
         return table_name(s.get("name"))
     if t == "press":
@@ -429,6 +430,8 @@ class StepsModel(QAbstractTableModel):
             if col == 1:
                 return font(13, 600)
         if role == Qt.ToolTipRole:
+            if col == 2 and t == "align":
+                return step_text(s) + "\n" + tr("st.align_tip")
             return step_text(s) + ("\n" + tr("st.edit_tip") if self.editable(idx.row(), col) else "")
         return None
 
@@ -443,9 +446,8 @@ class StepsModel(QAbstractTableModel):
                         return False
                     s["key"] = v.lower()
                 elif t == "align":
-                    if v.upper() not in tuple(SIDES):
+                    if not engine.set_align(s, v):
                         return False
-                    s["heading"] = v.upper()
                 elif t == "harvest":
                     if not v:
                         return False
@@ -478,9 +480,18 @@ class StepDelegate(QStyledItemDelegate):
     def createEditor(self, parent, opt, idx):
         s = self.model.route[idx.row()]
         t = s.get("type")
-        if idx.column() == 2 and t in ("move", "align"):
+        if idx.column() == 2 and t == "align":
+            # буква або будь-яке число 0–359: вибрати зі списку або вписати (Enter — зберегти)
             cb = QComboBox(parent)
-            cb.addItems([k.upper() for k in MOVE_KEYS] if t == "move" else list(SIDES))
+            cb.setEditable(True)
+            cb.addItems(engine.COMPASS_ORDER + ["15", "30", "60", "120", "150", "210", "240", "300", "330"])
+            cb.setToolTip(tr("st.align_tip"))
+            cb.lineEdit().setPlaceholderText("N / 300")
+            cb.activated.connect(lambda _=0, cb=cb: (self.commitData.emit(cb), self.closeEditor.emit(cb)))
+            return cb
+        if idx.column() == 2 and t == "move":
+            cb = QComboBox(parent)
+            cb.addItems([k.upper() for k in MOVE_KEYS])
             cb.activated.connect(lambda _=0, cb=cb: (self.commitData.emit(cb), self.closeEditor.emit(cb)))
             return cb
         if idx.column() == 3:
@@ -507,7 +518,10 @@ class StepDelegate(QStyledItemDelegate):
         v = idx.data(Qt.EditRole)
         if isinstance(ed, QComboBox):
             ed.setCurrentText(str(v).split(" ")[0].upper())
-            QTimer.singleShot(0, ed.showPopup)
+            if ed.isEditable():
+                QTimer.singleShot(0, ed.lineEdit().selectAll)
+            else:
+                QTimer.singleShot(0, ed.showPopup)
         elif isinstance(ed, QDoubleSpinBox):
             ed.setValue(float(v or 0))
             QTimer.singleShot(0, ed.selectAll)
@@ -922,8 +936,8 @@ class Main(QMainWindow):
         self.route_row.setLayout(rr)
         self.smart_row = lab(tr("mode.smart.h2", n=6), "dim", wrap=True)
         left = vbox(hbox(self.hero_dot, self.lbl_title, self.pill, "stretch", spacing=8), self.lbl_step, 6,
-                    hbox(lab(tr("mode.l"), "muted"), self.seg_mode, 10, self.route_row, self.smart_row, "stretch",
-                         spacing=10), spacing=6)
+                    hbox(lab(tr("mode.l"), "muted"), self.seg_mode, 10, self.route_row, "stretch",
+                         spacing=10), self.smart_row, spacing=6)
         self.apply_mode_ui()
         self.sw_once = Switch(self.once)
         self.sw_once.toggled.connect(lambda v: setattr(self, "once", v))
@@ -1040,13 +1054,8 @@ class Main(QMainWindow):
         w = getattr(self, "storages_lab", None)
         if w is None:
             return
-        import rowfarm
-        sm = self.cfg.get("smart", {})
-        side = sm.get("side")
-        route, src = rowfarm.side_route(self.cfg, side or "S")
-        n = len(rowfarm.table_names(route))
-        w.setText(tr("rf.info", s=side or tr("rf.side_auto"), n=n, r=tr("rf.src." + (src or "none")),
-                     m=tr("rf.mirror") if sm.get("mirror") else ""))
+        n = self.count_tables()
+        w.setText(tr("rf.info2", s=self.cfg["route_side"], n=n))
         if hasattr(self, "smart_row"):
             self.smart_row.setText(tr("mode.smart.h2", n=n))
 
@@ -1084,11 +1093,7 @@ class Main(QMainWindow):
         self.refresh_tables()
 
     def render_chips(self):
-        if self.cfg.get("mode") == "smart":
-            import rowfarm
-            names = rowfarm.table_names(rowfarm.side_route(self.cfg, self.cfg["smart"].get("side") or "S")[0])
-        else:
-            names = [s.get("name") for s in self.cfg["route"] if s["type"] == "harvest"]
+        names = [s.get("name") for s in self.cfg["route"] if s["type"] == "harvest"]
         if len(self.chips) != len(names):
             for c in self.chips:
                 c.hide()
@@ -1510,11 +1515,19 @@ class Main(QMainWindow):
         self.seg_side.changed.connect(self.set_side)
         self.lbl_sides = lab("", "dim")
         self.btn_rec = button(tr("rec.btn"), "record", "danger", self.record)
+        self.rt_name = lab("", "h2")
+        self.rt_meta = lab("", "dim")
+        head = vbox(lab(tr("rt.title").upper(), "dim"), self.rt_name, self.rt_meta, spacing=2)
+        top.add(hbox(head, "stretch",
+                     button(tr("rt.new"), "add", "soft", self.new_route, tip=tr("rt.new.tip")),
+                     button(tr("lib.save"), "save", "ghost", self.save_preset, tip=tr("lib.save.tip")),
+                     self.btn_rec, spacing=8))
+        top.add(hline())
         left = vbox(lab(tr("side.title"), "h3"), lab(tr("side.info"), "dim"), 4,
                     hbox(self.seg_side, self.lbl_sides, "stretch", spacing=14), spacing=2)
         right = hbox(button(tr("side.gen"), "copy", "soft", self.generate_sides, tip=tr("side.gen.tip")),
                      button(tr("side.mirror"), "mirror", "soft", self.mirror_side, tip=tr("side.mirror.tip")),
-                     self.btn_rec, spacing=8)
+                     spacing=8)
         top.add(hbox(left, "stretch", right, spacing=16))
         keys = QHBoxLayout()
         keys.setSpacing(6)
@@ -1584,9 +1597,13 @@ class Main(QMainWindow):
         sl.setContentsMargins(0, 0, 0, 0)
         sl.setSpacing(16)
         libc = Card(tr("lib.title"), "list", pad=16, spacing=8)
-        libc.head.addWidget(button(tr("lib.save"), "save", "soft", self.save_preset, tip=tr("lib.save.tip")))
         libc.head.addWidget(button("", "import", "ghost", self.import_route, tip=tr("lib.import.tip")))
+        self.seg_lib_sort = Segmented(["recent", "name", "tables"],
+                                      [tr("rt.sort.recent"), tr("rt.sort.name"), tr("rt.sort.tables")],
+                                      self.cfg["ui"].get("lib_sort", "recent"))
+        self.seg_lib_sort.changed.connect(self.set_lib_sort)
         self.lib_state = lab("", "dim", wrap=True)
+        libc.add(hbox(lab(tr("rt.sort"), "muted"), self.seg_lib_sort, "stretch", spacing=8))
         libc.add(self.lib_state)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -1641,7 +1658,8 @@ class Main(QMainWindow):
             b.setEnabled(bool(rows))
 
     def route_changed(self, select=None, reset=True):
-        """Будь-яка зміна маршруту: зберегти, оновити список, карту, плитки."""
+        """Будь-яка зміна маршруту: зберегти (і в іменований маршрут), оновити список, карту, плитки."""
+        self.autosave_route()
         self.persist()
         if reset:
             self.steps_model.reset()
@@ -1731,7 +1749,8 @@ class Main(QMainWindow):
         self.seg_side_home.set(side)
         self.lbl_side_home.setText(tr("side.line", h=side, t=plural(self.count_tables(), "n.tables")) if self.cfg["route"] else
                                    tr("side.line_empty", h=side))
-        self.side_route.setText("AI" if self.cfg.get("mode") == "smart" else side)
+        self.side_route.setText(side)
+        self.refresh_storages()
         self.refresh_library()
 
     # --- бібліотека маршрутів
@@ -1743,10 +1762,63 @@ class Main(QMainWindow):
     def pnote(p):
         return (p.get("note_en") if i18n.lang() == "en" else None) or p.get("note") or ""
 
+    def autosave_route(self):
+        """Зміни в кроках одразу йдуть у свій іменований маршрут. Вбудований не змінюється — на першій зміні
+        створюється твоя копія, і далі зберігається в неї."""
+        info = self.cfg.get("preset") or {}
+        st, _ = presets.state(self.cfg)
+        if st != "modified" or not info.get("id"):
+            return
+        self.cfg["routes"][self.cfg["route_side"]] = self.cfg["route"]
+        p = presets.find(info["id"])
+        if p is None:
+            return
+        if p.get("_builtin"):
+            name = str(tr("rt.copy_name", n=self.pname(p)))
+            np_ = presets.make(name, {h: self.cfg["routes"][h] for h in SIDES},
+                               author=self.cfg["ui"].get("author", "").strip())
+            presets.save_user(np_)
+            self.cfg["preset"] = {"id": np_["id"], "name": name, "sig": presets.routes_sig(self.cfg["routes"])}
+            self.add_log(tr("rt.copy_made", n=name))
+            self.toast(tr("rt.copy_made", n=name))
+            return
+        p["routes"] = {h: json.loads(json.dumps(self.cfg["routes"][h])) for h in SIDES}
+        p["tables"] = max((presets.count_tables(v) for v in p["routes"].values()), default=0)
+        presets.save_user(presets.clean(p))
+        info["sig"] = presets.routes_sig(self.cfg["routes"])
+
+    def set_lib_sort(self, v):
+        self.cfg["ui"]["lib_sort"] = v
+        self.persist()
+        self.refresh_library()
+
+    def sorted_routes(self, allp):
+        mode = self.cfg["ui"].get("lib_sort", "recent")
+        if mode == "name":
+            return sorted(allp, key=lambda p: str(self.pname(p)).casefold())
+        if mode == "tables":
+            return sorted(allp, key=lambda p: (-int(p.get("tables") or 0), str(self.pname(p)).casefold()))
+        # свої — зверху, найсвіжіші першими; вбудовані — нижче
+        return sorted(allp, key=lambda p: (not p.get("_builtin", False), presets.touched(p)), reverse=True)
+
+    def refresh_route_head(self):
+        if not hasattr(self, "rt_name"):
+            return
+        info = self.cfg.get("preset") or {}
+        p = presets.find(info["id"]) if info.get("id") else None
+        self.rt_name.setText(self.pname(p) if p else (tr("lib.own") if self.cfg["route"] else tr("lib.pick")))
+        meta = [tr("side.line", h=self.cfg["route_side"], t=plural(self.count_tables(), "n.tables"))]
+        if p and not p.get("_builtin"):
+            meta.append(tr("rt.autosave"))
+        elif p:
+            meta.append(tr("lib.builtin"))
+        self.rt_meta.setText("   ·   ".join(str(m) for m in meta))
+
     def refresh_library(self):
         if not hasattr(self, "lib_list"):
             return
-        allp = presets.list_all()
+        self.refresh_route_head()
+        allp = self.sorted_routes(presets.list_all())
         st, name = presets.state(self.cfg)
         cur = (self.cfg.get("preset") or {}).get("id")
         if st == "clean":
@@ -1816,11 +1888,13 @@ class Main(QMainWindow):
         meta = [plural(int(p.get("tables") or 0), "n.tables")]
         if p.get("author"):
             meta.append(f"by {p['author']}")
-        if p.get("created"):
+        stamp = str(p.get("updated") or p.get("created") or "")
+        for fmt, out in (("%Y-%m-%d %H:%M:%S", "%d.%m.%Y %H:%M"), ("%Y-%m-%d", "%d.%m.%Y")):
             try:
-                meta.append(time.strftime("%d.%m.%Y", time.strptime(p["created"], "%Y-%m-%d")))
+                meta.append(time.strftime(out, time.strptime(stamp, fmt)))
+                break
             except ValueError:
-                meta.append(str(p["created"]))
+                continue
         info = vbox(hbox(title, *badges, "stretch", spacing=6), lab("  ·  ".join(meta), "dim"), spacing=1)
         if self.pnote(p):
             info.addWidget(lab(self.pnote(p), "dim", wrap=True))
@@ -1841,11 +1915,38 @@ class Main(QMainWindow):
     def _lib_menu(self, p):
         from PySide6.QtGui import QCursor
         m = QMenu(self)
+        a_ren = None if p.get("_builtin") else m.addAction(icon("edit", P["text"]), tr("rt.rename"))
+        a_dup = m.addAction(icon("copy", P["text"]), tr("rt.duplicate"))
         a_exp = m.addAction(icon("export", P["text"]), tr("lib.export"))
         a_del = None
         if not p.get("_builtin"):
+            m.addSeparator()
             a_del = m.addAction(icon("delete", P["red"]), tr("lib.delete"))
         a = m.exec(QCursor.pos())
+        if a is None:
+            return
+        if a_ren is not None and a is a_ren:
+            r = Dialog.run(self, tr("rt.rename"), tr("rt.rename.q"), [(None, tr("cancel"), "ghost"),
+                                                                      (True, tr("save"), "primary")],
+                           entry=self.pname(p), icon_name="edit", icon_color=P["accent"])
+            if isinstance(r, str) and r.strip():
+                q = presets.clean(p)
+                q["name"] = r.strip()
+                q.pop("name_en", None)
+                presets.save_user(q)
+                if (self.cfg.get("preset") or {}).get("id") == p["id"]:
+                    self.cfg["preset"]["name"] = q["name"]
+                    self.persist()
+                self.refresh_library()
+                self.toast(tr("rt.renamed", n=q["name"]))
+            return
+        if a is a_dup:
+            name = str(tr("rt.copy_name", n=self.pname(p)))
+            q = presets.make(name, p["routes"], author=p.get("author", ""), note=self.pnote(p))
+            presets.save_user(q)
+            self.refresh_library()
+            self.toast(tr("rt.duplicated", n=name))
+            return
         if a is a_exp:
             path, _ = QFileDialog.getSaveFileName(self, tr("lib.export"), f"robrun_{presets.slug(p['name'])}.json",
                                                   "JSON (*.json)")
@@ -1966,11 +2067,49 @@ class Main(QMainWindow):
         self.add_log(tr("side.mirror.done", h=h))
         self.toast(tr("side.mirror.done", h=h))
 
+    def _new_route_name(self):
+        names = {str(self.pname(p)) for p in presets.list_all()}
+        n = 1
+        while str(tr("rt.new.default", n=n)) in names:
+            n += 1
+        return str(tr("rt.new.default", n=n))
+
+    def _create_route(self, name):
+        """Новий порожній іменований маршрут (усі 4 сторони порожні) і зробити його активним."""
+        if self.cfg["route"] and presets.state(self.cfg)[0] == "none":
+            self.add_log(tr("lib.backup", p=presets.backup_routes(self.cfg)))
+        p = presets.make(name, {h: [] for h in SIDES}, author=self.cfg["ui"].get("author", "").strip())
+        presets.save_user(p)
+        presets.apply(self.cfg, p)
+        self.cur_tables = {}
+        self.route_changed()
+        self.add_log(tr("rt.created", n=name))
+        return p
+
+    def new_route(self):
+        if self.recorder.active or self.engine.alive:
+            self.info(tr("rt.new"), tr("side.busy"), warn=True)
+            return
+        r = Dialog.run(self, tr("rt.new"), tr("rt.new.q"), [(None, tr("cancel"), "ghost"),
+                                                            (True, tr("rt.new"), "primary")],
+                       entry=self._new_route_name(), icon_name="add", icon_color=P["accent"])
+        if isinstance(r, str) and r.strip():
+            self._create_route(r.strip())
+            self.toast(tr("rt.created", n=r.strip()))
+
     # --- запис
     def record(self):
         if self.recorder.active or self.engine.alive:
             return
-        if not self.confirm(tr("rec.title"), tr("rec.text")):
+        d = Dialog(self, tr("rec.title"), tr("rt.rec.q", h=self.cfg["route_side"]),
+                   [(None, tr("cancel"), "ghost"), ("append", tr("rt.rec.append"), "soft"),
+                    ("new", tr("rt.rec.new"), "primary")],
+                   entry=self._new_route_name(), icon_name="record", icon_color=P["red"])
+        d.exec()
+        if d.clicked == "new":
+            name = (d.result_value or "").strip() or self._new_route_name()
+            self._create_route(name)
+        elif d.clicked != "append":
             return
         self._rec_count(5)
 
@@ -1985,13 +2124,40 @@ class Main(QMainWindow):
         self.recorder.start(self.count_tables())
         self.add_log(tr("rec.started"))
 
+    def read_compass(self, vision=None):
+        """(градуси з компаса через OCR або None, найближча буква за знімком або None)."""
+        v = vision or Vision(self.cfg["vision"], lambda m: None)
+        deg = None
+        try:
+            if getattr(self, "_ocr", None) is None:
+                from bagscan import Ocr
+                self._ocr = Ocr()
+            if self._ocr.ok and v.enabled:
+                import smartvision as sv
+                img = v.grab_bgr(None)[0]
+                x0, y0, x1, y1 = sv.frac_box(img.shape, sv.COMPASS_REGION)
+                deg, _ = sv.parse_heading(self._ocr.words(img[y0:y1, x0:x1]), x1 - x0)
+        except Exception as e:  # noqa: BLE001
+            print("compass ocr:", e)
+        best = v.nearest_heading() if v.enabled else None
+        return deg, best
+
     def rec_align(self):
-        v = Vision(self.cfg["vision"], lambda m: None)
-        best = v.nearest_heading()
-        if not best:
+        deg, best = self.read_compass()
+        s = {"type": "align"}
+        if deg is not None:
+            near = min(SIDES, key=lambda h: abs(engine.COMPASS[h] - deg) if abs(engine.COMPASS[h] - deg) <= 180
+                       else 360 - abs(engine.COMPASS[h] - deg))
+            dist = abs((deg - engine.COMPASS[near] + 180) % 360 - 180)
+            if dist <= 6 and best and best[0] == near:
+                s["heading"] = near          # біля букви — вирівнювати по знімку букви (найточніше)
+            else:
+                engine.set_align(s, round(deg) % 360)
+        elif best:
+            s["heading"] = best[0]
+        else:
             self.add_log(tr("rec.no_compass"))
             return
-        s = {"type": "align", "heading": best[0]}
         self.cfg["route"].append(s)
         self.route_changed(select=len(self.cfg["route"]) - 1)
         self.add_log("+ " + step_text(s))
@@ -2148,17 +2314,11 @@ class Main(QMainWindow):
         switch(c, "settings", "focus_guard", "f.focus", "f.focus.h")
 
         c = section(0, tr("sec.smart"), "eye")
-        c.add(lab(tr("rf.h"), "dim", wrap=True))
+        c.add(lab(tr("rf.h2"), "dim", wrap=True))
         self.storages_lab = lab("", "body", wrap=True)
         c.add(self.storages_lab)
-        sw = Switch(bool(self.cfg["smart"].get("mirror")))
-        sw.toggled.connect(self.set_mirror)
-        c.add(Field(tr("f.mirror"), tr("f.mirror.h"), sw))
         entry(c, "smart", "confirm_min", "f.confirm", float, "f.confirm.h")
-        switch(c, "smart", "save_frames", "f.frames", "f.frames.h")
-        c.add(hbox(button(tr("btn.vision"), "eye", "soft", self.test_vision),
-                   button(tr("btn.frames"), "folder", "ghost", lambda: self.open_data(os.path.join("debug", "smart"))),
-                   button(tr("btn.rf_reset"), "refresh", "ghost", self.reset_smart), "stretch", spacing=8,
+        c.add(hbox(button(tr("btn.rf_reset"), "refresh", "ghost", self.reset_smart), "stretch", spacing=8,
                    margins=(0, 8, 0, 0)))
         self.refresh_storages()
 
@@ -2398,6 +2558,8 @@ class Main(QMainWindow):
             for h in SIDES:
                 off, sc = v.compass_offset(h)
                 res.append(tr("compass.seen", h=h, o=off) if off is not None else tr("compass.none", h=h, s=sc))
+            deg, _ = self.read_compass(v)
+            res.append(tr("compass.deg", d=f"{deg:.0f}°") if deg is not None else tr("compass.deg_none"))
             self.events.put(("log", tr("compass.res", r=" · ".join(res))))
         threading.Thread(target=go, daemon=True).start()
 
@@ -2419,16 +2581,11 @@ class Main(QMainWindow):
 
     def apply_mode_ui(self):
         smart_on = self.cfg.get("mode") == "smart"
-        self.route_row.setVisible(not smart_on)
+        self.route_row.setVisible(True)
         self.smart_row.setVisible(smart_on)
         self.seg_mode.set(self.cfg.get("mode", "route"))
         if hasattr(self, "side_route"):
-            self.side_route.setText("AI" if smart_on else self.cfg["route_side"])
-
-    def set_mirror(self, v):
-        self.save_value("smart", "mirror", bool(v))
-        self.refresh_storages()
-        self.render_chips()
+            self.side_route.setText(self.cfg["route_side"])
 
     def reset_smart(self):
         if not self.confirm(tr("rf.reset.t"), tr("rf.reset.q")):

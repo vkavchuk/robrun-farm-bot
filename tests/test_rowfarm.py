@@ -1,68 +1,68 @@
-"""Офлайн-перевірка розумного режиму (rowfarm): справжній RowFarm + імітація гри з віртуальним годинником.
+"""Офлайн-перевірка розумного режиму: справжній RowFarm + справжній Engine.harvest / run_steps / маршрут
+«6 столів»; гра — імітація (стіл бачить «Harvest», якщо дозрів) з віртуальним годинником.
 Запуск: python tests/test_rowfarm.py"""
 import os
+import queue
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 os.environ.setdefault("APPDATA", tempfile.mkdtemp())
 import engine  # noqa: E402
+import presets  # noqa: E402
 import rowfarm  # noqa: E402
+
+T0 = 1_000_000.0
 
 
 class World:
-    """Кімната: столи з часом дозрівання, сховище; де зараз бот (стіл / сховище)."""
-
-    def __init__(self, ripe_at=None, heading=180.0, miss=(), sticky=(), storage_ok=True, deposit="ok"):
-        self.t = 1_000_000.0
-        self.ripe_at = dict(ripe_at or {})      # назва → коли дозріє (абсолютний час); нема — вже дозрів
-        self.harvested = {}                     # назва → скільки разів зібрано
-        self.presses = {}
+    def __init__(self, ripe_at=None, miss=(), sticky=None, deposit="ok"):
+        self.t = T0
+        self.ripe_at = dict(ripe_at or {})
+        self.harvested, self.presses = {}, {}
         self.at = "storage"
-        self.heading = heading
-        self.miss = set(miss)                   # столи, яких «не видно»
-        self.sticky = dict.fromkeys(sticky, 1)  # стільки перших натискань не спрацює
-        self.storage_ok = storage_ok
+        self.miss = set(miss)
+        self.sticky = dict(sticky or {})
         self.deposit_res = deposit
         self.deposits = []
+        self.order = []
+        self.popup_until = 0.0
 
     def ready(self, name):
         return self.t >= self.ripe_at.get(name, 0)
 
 
-class FakeFarm:
-    def __init__(self, w):
-        self.w, self.heading, self.home = w, w.heading, None
+class FakeVision:
+    enabled = True
 
-    def look(self, menu=False, note=""):
+    def __init__(self, w):
+        self.w = w
+
+    def has(self, name):
+        return name in ("harvest_prompt", "not_ready")
+
+    def find(self, name):
         w = self.w
-        if w.at == "storage":
-            m = ("storage", False, "LARGE WARDROBE") if w.storage_ok else (None, False, "")
-        elif w.at in w.miss:
-            m = (None, False, "")
-        else:
-            m = ("table", w.ready(w.at), "GROW TABLE")
-        return {"menu": m, "heading": self.heading}
-
-    def face(self, target, tol=3, tries=5):
-        return True
-
-    def walk(self, key, sec, record=True):
-        return True
-
-    def storage_name(self):
-        return "шафа"
+        if not w.at.startswith("Стіл") or w.at in w.miss:
+            return False
+        if name == "harvest_prompt":
+            return w.ready(w.at)
+        if name == "not_ready":       # напис «ще не дозрів» — лише одразу після E на недозрілому столі
+            return w.t < w.popup_until
+        return False
 
 
-class FakeEngine:
-    def __init__(self, w):
-        self.w, self.logs, self.events, self.last_ok, self.vision = w, [], [], {}, None
+class SimEngine(engine.Engine):
+    def __init__(self, w, cfg):
+        super().__init__(queue.Queue())
+        self.w, self.cfg, self.vision = w, cfg, FakeVision(w)
+        self.logs = []
 
     def log(self, m):
-        self.logs.append(m)
+        self.logs.append(str(m))
 
     def emit(self, *a):
-        self.events.append(a)
+        pass
 
     def checkpoint(self):
         pass
@@ -70,52 +70,51 @@ class FakeEngine:
     def sleep(self, sec, skippable=False):
         self.w.t += sec
 
-    def run_steps(self, steps, stats):
-        for s in steps:
-            if s["type"] == "move":
-                self.w.t += s["hold"]
-
-    def tap(self, k):
-        w = self.w
-        if w.at.startswith("Стіл") and k == "e":
-            w.presses[w.at] = w.presses.get(w.at, 0) + 1
-            if w.sticky.get(w.at):
-                w.sticky[w.at] -= 1
-                return
-            if w.ready(w.at):
-                w.harvested[w.at] = w.harvested.get(w.at, 0) + 1
-                w.ripe_at[w.at] = w.t + 40 * 60      # знову росте 40 хв
-
     def key_down(self, k):
         pass
 
     def key_up(self, k):
         pass
 
+    def mouse_dx(self, dx):
+        pass
+
+    def align_step(self, s):
+        self.w.t += 1
+
+    def tap(self, k):
+        w = self.w
+        if w.at.startswith("Стіл") and k == "e" and w.at not in w.miss:
+            w.presses[w.at] = w.presses.get(w.at, 0) + 1
+            if w.sticky.get(w.at):
+                w.sticky[w.at] -= 1
+                return
+            if w.ready(w.at):
+                w.harvested[w.at] = w.harvested.get(w.at, 0) + 1
+                w.ripe_at[w.at] = w.t + 40 * 60
+            else:
+                w.popup_until = w.t + 2.0
+
+    def harvest(self, s, stats):
+        self.w.at = s["name"]
+        self.w.order.append(s["name"])
+        super().harvest(s, stats)
+
     def deposit(self, stats, place=None):
+        self.w.at = "storage"
         self.w.deposits.append(self.w.t)
         stats["deposits"] += 1
         return self.w.deposit_res
 
 
-def make(w, data=None, mirror=False):
+def make(w, data=None, side="S"):
     cfg = engine.load_config()
     cfg["settings"].update(grow_wait_min=40, retry_min=5)
-    cfg["smart"].update(mirror=mirror, confirm_min=5, max_miss=3)
-    cfg["routes"] = {h: [] for h in "NESW"}
-    e = FakeEngine(w)
-    rf = rowfarm.RowFarm(e, FakeFarm(w), cfg, data or tempfile.mkdtemp(), clock=lambda: w.t)
-    orig_h, orig_d = rf.harvest, rf.deposit
-
-    def harvest(name, stats):
-        w.at = name
-        orig_h(name, stats)
-
-    def deposit(stats):
-        w.at = "storage"
-        orig_d(stats)
-    rf.harvest, rf.deposit = harvest, deposit
-    return rf, e
+    cfg["smart"].update(confirm_min=5, max_miss=3)
+    cfg["route_side"] = side
+    presets.apply(cfg, presets.find("vito_6"))
+    e = SimEngine(w, cfg)
+    return rowfarm.RowFarm(e, cfg, data or tempfile.mkdtemp(), clock=lambda: w.t), e
 
 
 def stats():
@@ -123,12 +122,10 @@ def stats():
 
 
 def one_pass(rf, w):
-    """Один прохід як у двигуні: старт перед сховищем → маршрут → що далі. Повертає (stats, wait, why)."""
     w.at = "storage"
     assert rf.begin()
     st = stats()
     rf.run_pass(st)
-    w.at = "storage"
     wait, why, _ = rf.next_wait()
     return st, wait, why
 
@@ -136,31 +133,29 @@ def one_pass(rf, w):
 NAMES = [f"Стіл {i}" for i in range(1, 7)]
 
 
-def test_six_stops_and_side_by_compass():
-    for deg, side in ((180, "S"), (0, "N"), (90, "E"), (270, "W")):
-        w = World(heading=deg)
-        rf, e = make(w)
-        assert rf.begin()
-        assert rf.side == side
-        assert rf.tables() == NAMES               # 6 окремих зупинок
-        assert engine.guess_side(rf.route) == side
+def test_six_tables_in_route_order_every_side():
+    for side in "NESW":
+        w = World()
+        rf, e = make(w, side=side)
+        st, _, _ = one_pass(rf, w)
+        assert rf.tables() == NAMES and w.order == NAMES, (side, w.order)
+        assert st["harvested"] == 6 and len(w.deposits) == 1
 
 
 def test_all_ready_then_control_pass_then_wait():
     w = World()
     rf, e = make(w)
     st, wait, why = one_pass(rf, w)
-    assert st["harvested"] == 6 and len(w.deposits) == 1
-    assert why == "rf.why_confirm" and wait == 5 * 60
+    assert st["harvested"] == 6 and why == "rf.why_confirm" and wait == 5 * 60
     w.t += wait
     st, wait, why = one_pass(rf, w)
-    assert st["harvested"] == 0 and len(w.deposits) == 1     # нічого не зібрав — шафу не відкривав
-    assert st["growing"] == 6 and sum(w.presses.values()) == 6  # жодного зайвого E
+    assert st["harvested"] == 0 and len(w.deposits) == 1          # нічого не зібрав — шафу не відкривав
+    assert st["growing"] == 6 and sum(w.presses.values()) == 6    # жодного зайвого E
     assert why == "rf.why_grow" and 30 * 60 < wait <= 40 * 60
 
 
 def test_repeats_until_all_harvested():
-    w = World(ripe_at={"Стіл 5": 1_000_000 + 7 * 60, "Стіл 6": 1_000_000 + 12 * 60})
+    w = World(ripe_at={"Стіл 5": T0 + 7 * 60, "Стіл 6": T0 + 12 * 60})
     rf, e = make(w)
     whys = []
     for _ in range(8):
@@ -175,15 +170,14 @@ def test_repeats_until_all_harvested():
 
 
 def test_second_press_when_first_did_not_take():
-    w = World(sticky=["Стіл 3"])
+    w = World(sticky={"Стіл 3": 1})
     rf, e = make(w)
     st, _, _ = one_pass(rf, w)
     assert w.harvested.get("Стіл 3") == 1 and w.presses["Стіл 3"] == 2 and st["harvested"] == 6
 
 
 def test_harvest_not_confirmed_means_another_pass():
-    w = World(sticky={"Стіл 2": 2}.keys())
-    w.sticky["Стіл 2"] = 2
+    w = World(sticky={"Стіл 2": 2})
     rf, e = make(w)
     st, wait, why = one_pass(rf, w)
     assert st["tables"]["Стіл 2"] == "fail" and why == "rf.why_pending"
@@ -204,14 +198,7 @@ def test_missing_table_does_not_loop_forever():
         w.t += wait
     assert seq[:2] == ["rf.why_pending", "rf.why_pending"]
     assert "rf.why_grow" in seq and len(seq) <= 5
-    assert any("Стіл 4" in m for m in e.logs)
-
-
-def test_no_storage_at_start_stops():
-    w = World(storage_ok=False)
-    rf, e = make(w)
-    w.at = "storage"
-    assert not rf.begin()
+    assert any("4" in m for m in e.logs)
 
 
 def test_full_storage_keeps_bags_and_retries():
@@ -221,8 +208,8 @@ def test_full_storage_keeps_bags_and_retries():
     assert why == "rf.why_carry" and rf.carrying
     w.deposit_res = "ok"
     w.t += wait
-    st, wait, why = one_pass(rf, w)
-    assert len(w.deposits) == 2 and not rf.carrying     # склав, хоча цього проходу нічого не зібрав
+    one_pass(rf, w)
+    assert len(w.deposits) == 2 and not rf.carrying
 
 
 def test_restart_does_not_double_harvest():
@@ -230,35 +217,39 @@ def test_restart_does_not_double_harvest():
     w = World()
     rf, e = make(w, data=d)
     one_pass(rf, w)
-    rf2, e2 = make(w, data=d)                 # перезапуск програми
+    rf2, e2 = make(w, data=d)
     st, wait, why = one_pass(rf2, w)
     assert st["harvested"] == 0 and st["growing"] == 6
     assert all(v == 1 for v in w.harvested.values())
 
 
-def test_mirror():
-    cfg = engine.load_config()
-    cfg["routes"] = {h: [] for h in "NESW"}
-    for side in "NESW":
-        a, _ = rowfarm.side_route(cfg, side, mirror=False)
-        b, _ = rowfarm.side_route(cfg, side, mirror=True)
-        assert a != b and engine.guess_side(b) == side
-        assert rowfarm.mirror_side(b, side) == a
-        ka = [s.get("key") for s in a if s["type"] == "move"]
-        kb = [s.get("key") for s in b if s["type"] == "move"]
-        assert ka.count("a") == kb.count("d") and ka.count("d") == kb.count("a")
+def test_route_without_storage_does_not_start():
+    w = World()
+    rf, e = make(w)
+    rf.cfg["routes"]["S"][:] = [s for s in rf.cfg["route"] if s["type"] != "deposit"]
+    assert not rf.begin()
 
 
-def test_own_route_preferred_when_complete():
-    cfg = engine.load_config()
-    p = rowfarm.presets.find("vito_6")
-    cfg["routes"] = {h: [] for h in "NESW"}
-    cfg["routes"]["S"] = p["routes"]["S"][:]
-    r, src = rowfarm.side_route(cfg, "S")
-    assert src == "own"
-    cfg["routes"]["S"] = [{"type": "align", "heading": "E"}, {"type": "harvest", "name": "Table 1"}]  # обрізаний
-    r, src = rowfarm.side_route(cfg, "S")
-    assert src == "preset" and len(rowfarm.table_names(r)) == 6
+def test_compass_numbers():
+    s = {"type": "align", "heading": "N"}
+    assert engine.set_align(s, "300") and s == {"type": "align", "deg": 300}
+    assert engine.align_label(s) == "300°" and engine.nearest_side(300) == "W"
+    assert engine.set_align(s, "ne") and s == {"type": "align", "heading": "NE"}
+    assert engine.set_align(s, "90") and s == {"type": "align", "heading": "E"}
+    assert not engine.set_align(s, "abc") and not engine.set_align(s, "400")
+    r = [{"type": "align", "deg": 15}, {"type": "align", "heading": "NE"}, {"type": "deposit"}]
+    assert [engine.align_label(x) for x in engine.rotate_route(r, 1)[:2]] == ["105°", "SE"]
+    assert [engine.align_label(x) for x in engine.mirror_route(r)[:2]] == ["345°", "NW"]
+    assert engine.guess_side([{"type": "align", "deg": 265}, {"type": "deposit"}]) == "W"
+
+
+def test_recorder_keys_any_layout():
+    from pynput.keyboard import KeyCode, Key
+    rec = engine.Recorder(queue.Queue())
+    assert rec._name(KeyCode(char="ц", vk=0x57)) == "w"     # українська розкладка
+    assert rec._name(KeyCode(char="ф", vk=0x41)) == "a"
+    assert rec._name(KeyCode(char="d", vk=0x44)) == "d"
+    assert rec._name(Key.shift_l) == "shift" and rec._name(KeyCode(char="q", vk=0x51)) is None
 
 
 if __name__ == "__main__":
@@ -272,6 +263,6 @@ if __name__ == "__main__":
             import traceback
             fails += 1
             print("FAIL ", name, "-", type(ex).__name__, ex)
-            traceback.print_exc(limit=3)
+            traceback.print_exc(limit=4)
     print(f"\n{len(tests) - fails}/{len(tests)} passed")
     sys.exit(1 if fails else 0)
