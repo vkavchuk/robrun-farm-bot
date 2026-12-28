@@ -31,7 +31,7 @@ from ui_widgets import (Badge, BagsStat, Bar, Card, Chip, Dialog, Donut, Dot, Hi
 import i18n  # noqa: E402
 import presets
 import updater
-from engine import (APP_AUTHOR, APP_BUILT, APP_NAME, APP_SIGN, APP_VERSION, BASE, CONFIG_PATH, DATA, RES, SIDES, STATS_PATH,
+from engine import (INSTALLED, APP_AUTHOR, APP_BUILT, APP_NAME, APP_SIGN, APP_VERSION, BASE, CONFIG_PATH, DATA, RES, SIDES, STATS_PATH,
                     UPDATE_REPO, Engine, Recorder,
                     Vision, di, fix_deposit_slots, link_routes, load_config, load_json, mirror_route,
                     renumber_tables, rotate_route, save_json, step_text)
@@ -2953,7 +2953,7 @@ class Main(QMainWindow):
 
     def finish_update(self, path):
         self.set_upd_status(tr("upd.install"))
-        if not getattr(sys, "frozen", False):   # з вихідного коду — лише завантажити
+        if not INSTALLED:   # з вихідного коду — лише завантажити
             self.upd_busy = False
             self.info(tr("upd.t"), tr("upd.dev", p=path))
             return

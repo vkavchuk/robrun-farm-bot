@@ -96,6 +96,81 @@ def build_app():
     return root
 
 
+# --------------------------------------------------------------------------- збірка без PyInstaller
+# Антивіруси (Defender «Trojan:Win32/…») часто помилково ловлять завантажувач PyInstaller. Тому програма
+# ставиться як звичайний Python (pythonw.exe з цифровим підписом Python Software Foundation) + вихідні файли бота.
+RT_PKGS = ["PySide6", "shiboken6", "cv2", "numpy", "numpy.libs", "mss", "pydirectinput", "pynput", "winrt",
+           "six.py", "typing_extensions.py"]
+RT_LIB_SKIP = {"site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "venv",
+               "__pycache__", "pydoc_data", "unittest"}
+RT_DLL_SKIP = ("_tkinter", "tcl", "tk86", "_test", "_ctypes_test", "xxlimited")
+RT_DROP = DROP + ["qml/*", "include/*", "typesystems/*", "glue/*", "scripts/*", "*.exe", "Qt6Designer*.dll",
+                  "Qt6Help*.dll", "Qt6Test*.dll", "Qt6Sql*.dll", "Qt6Concurrent*.dll", "Qt6DBus*.dll",
+                  "Qt6Xml*.dll", "Qt6PrintSupport*.dll", "Qt6UiTools*.dll", "Qt6Charts*.dll", "*.pyi",
+                  "QtNetwork.pyd", "QtQml.pyd", "QtQuick*.pyd", "QtPdf*.pyd", "QtSql.pyd", "QtTest.pyd",
+                  "QtDesigner.pyd", "QtHelp.pyd", "QtXml.pyd", "QtDBus.pyd", "QtConcurrent.pyd", "QtUiTools.pyd",
+                  "QtOpenGL*.pyd", "QtPrintSupport.pyd", "QtSvg*.pyd", "QtNetworkAuth.pyd", "QtStateMachine.pyd"]
+APP_FILES = ["farm_bot.py", "engine.py", "smart.py", "smartvision.py", "bagscan.py", "rowfarm.py", "i18n.py",
+             "presets.py", "ui_theme.py", "ui_widgets.py", "updater.py"]
+
+
+def build_runtime():
+    base = sys.base_prefix
+    root = os.path.join(WORK, "rt")
+    shutil.rmtree(root, ignore_errors=True)
+    rt, app = os.path.join(root, "runtime"), os.path.join(root, "app")
+    os.makedirs(rt)
+    dll = f"python{sys.version_info[0]}{sys.version_info[1]}"
+    for f in ["python.exe", "pythonw.exe", "python3.dll", dll + ".dll", "vcruntime140.dll", "vcruntime140_1.dll",
+              "LICENSE.txt"]:
+        if os.path.exists(os.path.join(base, f)):
+            shutil.copy2(os.path.join(base, f), rt)
+    os.makedirs(os.path.join(rt, "DLLs"))
+    for f in os.listdir(os.path.join(base, "DLLs")):
+        if not f.lower().startswith(RT_DLL_SKIP) and os.path.isfile(os.path.join(base, "DLLs", f)):
+            shutil.copy2(os.path.join(base, "DLLs", f), os.path.join(rt, "DLLs"))
+    shutil.copytree(os.path.join(base, "Lib"), os.path.join(rt, "Lib"),
+                    ignore=lambda d, names: [n for n in names if n in RT_LIB_SKIP or n.endswith(".pyc")])
+    site = os.path.join(base, "Lib", "site-packages")
+    dst = os.path.join(rt, "Lib", "site-packages")
+    os.makedirs(dst)
+    for pkg in RT_PKGS:
+        s = os.path.join(site, pkg)
+        if os.path.isdir(s):
+            shutil.copytree(s, os.path.join(dst, pkg), ignore=shutil.ignore_patterns("__pycache__"))
+        elif os.path.isfile(s):
+            shutil.copy2(s, dst)
+        else:
+            sys.exit(f"нема пакета {pkg}")
+    saved = 0
+    for pkg in ("PySide6", "shiboken6", "cv2"):
+        proot = os.path.join(dst, pkg)
+        for pat in RT_DROP:
+            for p in glob.glob(os.path.join(proot, pat), recursive=True):
+                if os.path.isfile(p):
+                    saved += os.path.getsize(p)
+                    os.remove(p)
+                elif os.path.isdir(p):
+                    saved += sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(p) for f in fs)
+                    shutil.rmtree(p)
+    for f in glob.glob(os.path.join(dst, "PySide6", "msvcp140*.dll")):   # для cv2/numpy теж
+        shutil.copy2(f, rt)
+    # ізольований Python: бачить лише свою бібліотеку і файли бота (не чіпає інші Python на комп'ютері)
+    with open(os.path.join(rt, dll + "._pth"), "w", encoding="utf-8") as f:
+        f.write("Lib\nLib\\site-packages\nDLLs\n..\\app\nimport site\n")
+    os.makedirs(app)
+    for f in APP_FILES:
+        shutil.copy2(os.path.join(HERE, f), app)
+    for d in ("templates", "assets", "presets"):
+        shutil.copytree(os.path.join(HERE, d), os.path.join(app, d))
+    py = os.path.join(rt, "python.exe")
+    subprocess.run([py, "-m", "compileall", "-q", "-j", "0", os.path.join(rt, "Lib"), app], check=False,
+                   stdout=subprocess.DEVNULL)
+    size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(root) for f in fs)
+    print(f"runtime app: {size / 1e6:.0f} MB (видалено зайвого {saved / 1e6:.0f} MB)")
+    return root
+
+
 def build_setup(app_root):
     payload = os.path.join(WORK, "payload.zip")
     with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -147,7 +222,7 @@ PrivilegesRequired=lowest
 OutputDir={out}
 OutputBaseFilename=RobRunFarmBot_Setup_{{#AppVer}}
 SetupIconFile={icon}
-UninstallDisplayIcon={{app}}\RobRunFarmBot.exe
+UninstallDisplayIcon={icon_inst}
 UninstallDisplayName={name}
 Compression=lzma2/max
 SolidCompression=yes
@@ -166,18 +241,21 @@ Name: "desktopicon"; Description: "{{cm:CreateDesktopIcon}}"; GroupDescription: 
 [InstallDelete]
 ; файли старої версії, щоб не лишалось сміття
 Type: filesandordirs; Name: "{{app}}\_internal"
+Type: filesandordirs; Name: "{{app}}\app"
+Type: filesandordirs; Name: "{{app}}\runtime"
 Type: files; Name: "{{app}}\uninstall.exe"
+Type: files; Name: "{{app}}\RobRunFarmBot.exe"
 
 [Files]
 Source: "{src}\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{{autoprograms}}\{name}"; Filename: "{{app}}\RobRunFarmBot.exe"
-Name: "{{autodesktop}}\{name}"; Filename: "{{app}}\RobRunFarmBot.exe"; Tasks: desktopicon
+Name: "{{autoprograms}}\{name}"; {launch}
+Name: "{{autodesktop}}\{name}"; {launch}; Tasks: desktopicon
 
 [Run]
-Filename: "{{app}}\RobRunFarmBot.exe"; Description: "{{cm:LaunchProgram,{name}}}"; Flags: nowait postinstall skipifsilent
-Filename: "{{app}}\RobRunFarmBot.exe"; Flags: nowait; Check: IsUpdate
+{run}; Description: "{{cm:LaunchProgram,{name}}}"; Flags: nowait postinstall skipifsilent
+{run}; Flags: nowait; Check: IsUpdate
 
 [Code]
 function IsUpdate: Boolean;
@@ -223,8 +301,18 @@ def build_inno(app_root):
     shutil.copy(os.path.join(HERE, "assets", "app.ico"), os.path.join(WORK, "app.ico"))
     iss = os.path.join(WORK, "setup.iss")
     with open(iss, "w", encoding="utf-8-sig") as f:
+        if os.path.isdir(os.path.join(stage, "runtime")):
+            exe, params = "{app}\\runtime\\pythonw.exe", 'Parameters: """{app}\\app\\farm_bot.py"""; '
+            icon_inst = "{app}\\app\\assets\\app.ico"
+            launch = (f'Filename: "{exe}"; {params}WorkingDir: "{{app}}\\app"; IconFilename: "{icon_inst}"; '
+                      'AppUserModelID: "RobRun.FarmBot"')
+            run = f'Filename: "{exe}"; {params}WorkingDir: "{{app}}\\app"'
+        else:
+            icon_inst = "{app}\\RobRunFarmBot.exe"
+            launch = run = 'Filename: "{app}\\RobRunFarmBot.exe"'
         f.write(ISS.format(ver=APP_VERSION, app_id=APP_ID, name=APP_NAME, repo=UPDATE_REPO, out=out,
-                           icon=os.path.join(WORK, "app.ico"), src=stage))
+                           icon=os.path.join(WORK, "app.ico"), src=stage, icon_inst=icon_inst,
+                           launch=launch, run=run))
     print("> ISCC", iss)
     subprocess.run([iscc, "/Q", iss], check=True)
     exe = os.path.join(REL, f"RobRunFarmBot_Setup_{APP_VERSION}.exe")
@@ -237,7 +325,10 @@ def build_inno(app_root):
 if __name__ == "__main__":
     os.makedirs(WORK, exist_ok=True)
     make_icon()
-    root = build_app()
+    if "--pyinstaller" in sys.argv or "--old-setup" in sys.argv:
+        root = build_app()
+    else:
+        root = build_runtime()
     if "--app-only" in sys.argv:
         pass
     elif "--old-setup" in sys.argv:   # старий інсталятор на PyInstaller (антивіруси часто плутають його з вірусом)

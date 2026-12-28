@@ -33,7 +33,7 @@ STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "
                  "CUPBOARD", "STASH")
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.3.3"
+APP_VERSION = "3.5.0"
 APP_AUTHOR = "Vito"
 APP_SIGN = "by Vito <3"
 APP_BUILT = "2026-12-27"  # дата збірки (рік-місяць-день)
@@ -43,6 +43,9 @@ UPDATE_REPO = "vkavchuk/robrun-farm-bot"  # "власник/репозиторі
 # RES — файли, вбудовані в програму (шаблони за замовчуванням); APP_DIR — де лежить exe / скрипт
 APP_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
 RES = getattr(sys, "_MEIPASS", APP_DIR)
+# встановлена програма: зібрана PyInstaller або вбудований Python поруч (папки runtime + app)
+INSTALLED = bool(getattr(sys, "frozen", False)) or \
+    os.path.exists(os.path.join(APP_DIR, os.pardir, "runtime", "pythonw.exe"))
 
 
 def _data_dir():
