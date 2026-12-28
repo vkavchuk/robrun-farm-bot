@@ -920,6 +920,7 @@ T.update({
     "st.safe": ("Сейф", "Safe"),
     "st.wardrobe": ("Шафа", "Wardrobe"),
     "st.storage": ("Сховище", "Storage"),
+    "st.nightstand": ("Тумба", "Nightstand"),
     "e.store": ("{s}: складаю мішки", "{s}: storing bags"),
     "e.safe_closed": ("  сховище не відкрилось: бот, мабуть, не дійшов до нього. Мішки лишились у BAG",
                       "  the storage did not open: the bot probably didn't reach it. Bags stay in the BAG"),

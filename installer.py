@@ -24,7 +24,7 @@ import time
 import zipfile
 
 APP_NAME = "ROB RUN Farm Bot"
-APP_VERSION = "3.3.2"
+APP_VERSION = "3.3.3"
 PUBLISHER = "Vito"
 EXE = "RobRunFarmBot.exe"
 REG_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RobRunFarmBot"

@@ -279,7 +279,10 @@ MENU_REGION = (0.5, 0.52, 0.2, 0.2)   # праворуч і нижче приц�
 
 # назви сховищ, у які можна скласти мішки (заголовок меню біля прицілу)
 STORAGE_WORDS = ("SAFE", "WARDROBE", "CLOSET", "CABINET", "LOCKER", "STORAGE", "CHEST", "DRAWER", "DRESSER",
-                 "CUPBOARD", "STASH")
+                 "CUPBOARD", "STASH", "NIGHTSTAND", "NIGHT STAND", "BEDSIDE", "COMMODE", "SIDEBOARD")
+# меню з пунктом Open, яке НЕ сховище (двері, ворота, авто…)
+NOT_STORAGE = ("DOOR", "GATE", "GARAGE", "HATCH", "WINDOW", "CAR", "VEHICLE", "TRUCK", "VAN", "SHUTTER",
+               "FRIDGE", "LAPTOP", "COMPUTER", "PHONE", "SHIPMENT", "MAP")
 
 
 def menu_title(words):
@@ -303,6 +306,9 @@ def parse_menu(words, extra=()):
         kind = "table"
     elif any(k in text for k in STORAGE_WORDS) or any(e and e in text for e in extra):
         kind = "storage"
+    elif title and any(w[0].strip().upper() == "OPEN" for w in words) and \
+            not any(k in text.split() for k in NOT_STORAGE):
+        kind = "storage"   # невідома назва, але відкривається — найімовірніше, сховище (тумба, комод…)
     return kind, ("HARVEST" in text), title
 
 
@@ -311,6 +317,8 @@ def storage_label(title):
     t = (title or "").upper()
     if "SAFE" in t:
         return "safe"
+    if any(k in t for k in ("NIGHTSTAND", "NIGHT STAND", "BEDSIDE")):
+        return "nightstand"
     if any(k in t for k in ("WARDROBE", "CLOSET", "CABINET", "LOCKER", "CUPBOARD", "DRESSER", "DRAWER")):
         return "wardrobe"
     return "storage"
